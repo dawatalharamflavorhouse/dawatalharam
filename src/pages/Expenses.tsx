@@ -27,6 +27,16 @@ import { db, type ExpenseRow, type FinanceAccountRow } from '../lib/db';
 import { syncFinanceFromCloud } from '../lib/sync';
 import BillsPanel from '../components/bills/BillsPanel';
 import { isBillExpense } from '../lib/bills';
+import { useData } from '../contexts/DataContext';
+import InventoryPurchaseFields, {
+  emptyPurchaseLine, purchaseDraftTotal, type PurchaseLineDraft,
+} from '../components/inventory/InventoryPurchaseFields';
+import {
+  inventoryItemOptions, recordInventoryPurchase, reverseInventoryPurchase,
+} from '../lib/inventoryPurchaseService';
+import {
+  isInventoryPurchaseExpense, parseInventoryPurchase, purchaseSummary,
+} from '../lib/inventory';
 import {
   canWriteFinanceAccount,
   deleteExpenseWithAccount,
@@ -40,6 +50,7 @@ const MASS_DELETE_MESSAGE =
 
 const Expenses: React.FC = () => {
   const { shopId, currentUser, userRole } = useAuth();
+  const { products } = useData();
   // A cashier adds expenses (from Shop Cash only); editing and deleting them is for the admin.
   const isCashier = !useShopPermissions().canEditExpenses;
   const needsPassword = requiresPasswordReauth(currentUser);
@@ -121,8 +132,16 @@ const Expenses: React.FC = () => {
       return;
     }
     if (!shopId) return;
-    if (window.confirm('Are you sure you want to delete this expense? Any linked account debit will be refunded.')) {
+    const isInvPurchase = isInventoryPurchaseExpense(expense);
+    if (window.confirm(isInvPurchase
+      ? 'Delete this inventory purchase? Purchased stock will be reversed and the account refunded.'
+      : 'Are you sure you want to delete this expense? Any linked account debit will be refunded.')) {
       try {
+        if (isInvPurchase) {
+          await reverseInventoryPurchase({ shopId, actor: buildActor(), expense });
+          toast.success('Inventory purchase deleted, stock reversed and account refunded');
+          return;
+        }
         await deleteExpenseWithAccount({
           shopId,
           expenseId: expense.id,
@@ -159,7 +178,11 @@ const Expenses: React.FC = () => {
       const actor = buildActor();
       for (const id of ids) {
         const exp = expenses.find((e) => e.id === id);
-        await deleteExpenseWithAccount({ shopId, expenseId: id, actor, existingExpense: exp });
+        if (exp && isInventoryPurchaseExpense(exp)) {
+          await reverseInventoryPurchase({ shopId, actor, expense: exp });
+        } else {
+          await deleteExpenseWithAccount({ shopId, expenseId: id, actor, existingExpense: exp });
+        }
       }
       toast.success(`Deleted ${ids.length} expense(s)`);
       setSelectedIds([]);
@@ -216,6 +239,7 @@ const Expenses: React.FC = () => {
           accounts={writableAccounts}
           categories={categories}
           isCashier={isCashier}
+          products={products}
         />
       ) : (
       <>
@@ -236,9 +260,9 @@ const Expenses: React.FC = () => {
             <Wallet size={24} className="text-white" />
           </div>
           <div className="relative z-10">
-            <p className="text-white/70 text-[10px] font-bold uppercase tracking-widest mb-1">Total Procurement Cost</p>
+            <p className="text-white/70 text-[10px] font-bold uppercase tracking-widest mb-1">Total Expenses (Paid)</p>
             <p className="text-3xl font-bold text-white">
-              {formatCurrency(expenses.reduce((acc, e) => acc + (e.amount || 0), 0))}
+              {formatCurrency(expenses.filter(e => !isInventoryPurchaseExpense(e)).reduce((acc, e) => acc + (e.amount || 0), 0))}
             </p>
           </div>
         </div>
@@ -328,7 +352,12 @@ const Expenses: React.FC = () => {
                       <span className="text-slate-900 font-bold">{expense.category}</span>
                     </div>
                   </td>
-                  <td className="px-6 py-4 text-sm text-slate-600">{expense.description}</td>
+                  <td className="px-6 py-4 text-sm text-slate-600">
+                    {isInventoryPurchaseExpense(expense)
+                      ? <>{purchaseSummary(parseInventoryPurchase(expense.description)?.lines || [])}
+                          <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-100 text-teal-700">Inventory Purchase</span></>
+                      : expense.description}
+                  </td>
                   <td className="px-6 py-4 text-sm text-red-600 font-bold">{formatCurrency(expense.amount)}</td>
                   <td className="px-6 py-4 text-xs font-semibold text-slate-600">
                     {expense.paidFromAccountId ? (
@@ -369,8 +398,10 @@ const Expenses: React.FC = () => {
                   <td className="px-6 py-4 text-right">
                     {!isCashier && (
                       <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button 
-                          onClick={() => setEditingExpense(expense)}
+                        <button
+                          onClick={() => isInventoryPurchaseExpense(expense)
+                            ? toast.error('Inventory purchases cannot be edited. Delete it (stock reverses) and record it again.')
+                            : setEditingExpense(expense)}
                           className="p-2 hover:bg-violet-50 rounded-lg text-slate-400 hover:text-violet-600 transition-all" 
                           title="Edit"
                         >
@@ -409,6 +440,7 @@ const Expenses: React.FC = () => {
         <AddExpenseModal
           categories={categories}
           accounts={writableAccounts}
+          products={products}
           isCashier={isCashier}
           shopId={shopId}
           expense={isCashier ? undefined : editingExpense ?? undefined}
@@ -448,8 +480,9 @@ const AddExpenseModal: React.FC<{
   isCashier: boolean;
   shopId: string | null;
   expense?: ExpenseRow;
+  products: any[];
   onClose: () => void;
-}> = ({ categories, accounts, isCashier, shopId, expense, onClose }) => {
+}> = ({ categories, accounts, isCashier, shopId, expense, products, onClose }) => {
   const { currentUser, userRole } = useAuth();
   const isEditing = !!expense;
   const shopCashAccount = accounts.find((a) => a.type === 'shopCash' && a.ownerShopId === shopId) ?? accounts[0];
@@ -464,6 +497,11 @@ const AddExpenseModal: React.FC<{
       : new Date().toISOString().split('T')[0],
   });
   const [saving, setSaving] = useState(false);
+  const [entryKind, setEntryKind] = useState<'expense' | 'inventory'>('expense');
+  const [vendor, setVendor] = useState('');
+  const inventoryItems = useMemo(() => inventoryItemOptions(products), [products]);
+  const [purchaseLines, setPurchaseLines] = useState<PurchaseLineDraft[]>([]);
+  const purchaseTotal = purchaseDraftTotal(purchaseLines);
 
   const selectedAccount = accounts.find((a) => a.id === formData.accountId) ?? null;
   const oldAmount = isEditing ? Math.round(Number(expense?.amount) || 0) : 0;
@@ -484,6 +522,43 @@ const AddExpenseModal: React.FC<{
     e.preventDefault();
     if (!shopId) {
       toast.error('Shop not loaded yet. Please wait a moment and try again.');
+      return;
+    }
+    if (!isEditing && entryKind === 'inventory') {
+      const lines = purchaseLines
+        .filter(l => l.productId && (parseFloat(l.qty) || 0) > 0)
+        .map(l => ({ productId: l.productId, qty: parseFloat(l.qty) || 0, rate: parseFloat(l.rate) || 0 }));
+      if (lines.length === 0) { toast.error('Add at least one inventory item with quantity and rate.'); return; }
+      if (!formData.accountId) { toast.error('Please select a payment account.'); return; }
+      if (isCashier && selectedAccount && selectedAccount.type !== 'shopCash') {
+        toast.error('Cashiers can only choose Shop Cash.'); return;
+      }
+      if (purchaseTotal > effectiveAvailable && selectedAccount) {
+        toast.error(`Insufficient balance in ${selectedAccount.name} (available: ${formatCurrency(effectiveAvailable)}).`);
+        return;
+      }
+      setSaving(true);
+      try {
+        const rawActor = buildActorMeta({ currentUser, userRole });
+        const result = await recordInventoryPurchase({
+          shopId,
+          actor: {
+            createdBy: rawActor.createdBy,
+            actorRole: rawActor.actorRole === 'cashier' ? 'cashier' : 'admin',
+            actorName: rawActor.actorName,
+          },
+          vendor: vendor.trim() || 'Supplier',
+          description: formData.description.trim() || undefined,
+          date: formData.expenseDate,
+          lines,
+          payment: { kind: 'paid', accountId: formData.accountId },
+        });
+        toast.success(`Inventory purchase recorded: ${formatCurrency(result.total)} paid, stock updated at weighted average cost. No P&L expense.`);
+        onClose();
+      } catch (error: unknown) {
+        console.error('Inventory purchase save error:', error);
+        toast.error(friendlyError(error, 'The inventory purchase could not be saved. Please try again.'));
+      } finally { setSaving(false); }
       return;
     }
     const amount = Number(formData.amount);
@@ -555,12 +630,29 @@ const AddExpenseModal: React.FC<{
     <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl animate-in zoom-in duration-300 overflow-hidden">
         <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-          <h2 className="text-xl font-bold text-slate-900">{isEditing ? 'Edit Expense' : 'Record New Expense'}</h2>
+          <h2 className="text-xl font-bold text-slate-900">{isEditing ? 'Edit Expense' : entryKind === 'inventory' ? 'Inventory Purchase (Paid Now)' : 'Record New Expense'}</h2>
           <button onClick={onClose} className="p-2 hover:bg-slate-100 rounded-xl text-slate-400 transition-colors">
             <X size={20} />
           </button>
         </div>
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
+        <form onSubmit={handleSubmit} className="p-6 space-y-5 max-h-[85vh] overflow-y-auto">
+          {!isEditing && (
+            <div className="flex bg-slate-100 rounded-2xl p-1">
+              {([['expense', 'Expense'], ['inventory', 'Inventory Purchase']] as const).map(([key, label]) => (
+                <button key={key} type="button"
+                  onClick={() => {
+                    setEntryKind(key);
+                    if (key === 'inventory' && purchaseLines.length === 0) {
+                      setPurchaseLines([emptyPurchaseLine(inventoryItems)]);
+                    }
+                  }}
+                  className={cn('flex-1 px-3 py-2.5 text-xs font-bold uppercase tracking-widest rounded-xl',
+                    entryKind === key ? 'bg-white text-violet-600 shadow-sm' : 'text-slate-400')}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="space-y-2">
             <label className="text-xs font-bold text-slate-400 uppercase tracking-widest ml-1">Paid From</label>
             <select
@@ -600,6 +692,17 @@ const AddExpenseModal: React.FC<{
             )}
           </div>
 
+          {!isEditing && entryKind === 'inventory' ? (
+            <>
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-slate-400 uppercase tracking-widest ml-1">Vendor / Supplier</label>
+                <input value={vendor} onChange={(e) => setVendor(e.target.value)}
+                  placeholder="e.g. Naan shop, chicken supplier"
+                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/20 transition-all" />
+              </div>
+              <InventoryPurchaseFields items={inventoryItems} lines={purchaseLines} onChange={setPurchaseLines} />
+            </>
+          ) : (<>
           <div className="space-y-2">
             <label className="text-xs font-bold text-slate-400 uppercase tracking-widest ml-1">Category</label>
             <select 
@@ -627,11 +730,12 @@ const AddExpenseModal: React.FC<{
               className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/20 transition-all"
             />
           </div>
+          </>)}
 
           <div className="space-y-2">
-            <label className="text-xs font-bold text-slate-400 uppercase tracking-widest ml-1">Description</label>
-            <textarea 
-              required
+            <label className="text-xs font-bold text-slate-400 uppercase tracking-widest ml-1">Description{!isEditing && entryKind === 'inventory' ? ' (optional)' : ''}</label>
+            <textarea
+              required={isEditing || entryKind === 'expense'}
               value={formData.description}
               onChange={(e) => setFormData({...formData, description: e.target.value})}
               className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/20 transition-all h-24 resize-none"
@@ -663,7 +767,9 @@ const AddExpenseModal: React.FC<{
               disabled={saving || !shopId || exceedsAvailable || (!isEditing && !formData.accountId)}
               className="flex-1 py-4 px-4 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-xl shadow-lg shadow-violet-600/20 transition-all uppercase tracking-widest text-xs disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {saving ? 'Saving...' : isEditing ? 'Update Expense' : 'Record Expense'}
+              {saving ? 'Saving...' : isEditing ? 'Update Expense'
+                : entryKind === 'inventory' ? `Record Purchase (${formatCurrency(purchaseTotal)})`
+                : 'Record Expense'}
             </button>
           </div>
         </form>

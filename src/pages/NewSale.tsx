@@ -32,7 +32,7 @@ import { isValidRefillMl, roundRupees } from '../lib/quantities';
 import { MENU_CATEGORIES, MENU_DISHES, dishSizeOptions, kgPrice, formatKg, type MenuCategory, type MenuDish } from '../lib/menuData';
 import { loadRestaurantMenu } from '../lib/seedData';
 import {
-  computeSaleConsumption, isIngredient, parseRecipe, sizeFromLabel,
+  computeSaleConsumption, dishModeOf, isIngredient, parseRecipe, purchasedStock, sizeFromLabel,
   type RecipeSizeKind,
 } from '../lib/recipes';
 
@@ -676,8 +676,26 @@ const NewSale: React.FC = () => {
               || (item.productName.includes(' — ') ? item.productName.split(' — ').pop() : undefined));
             const sizeKind = item.sizeKind || fallback.sizeKind;
             const kgAmount = item.kgAmount ?? fallback.kgAmount;
+            const dishDef = MENU_DISHES.find(d => d.name === dishName);
+            const mode = dishModeOf(dishDef?.category || item.category || '', productSnap?.brand);
             const recipe = parseRecipe(productSnap?.brand);
-            const result = computeSaleConsumption(recipe, ingredientById, sizeKind, kgAmount, item.quantity);
+            const result = mode === 'purchased' && productSnap
+              ? (() => {
+                  // Ready-made: stock is pieces on the dish row, COGS = WAC/piece.
+                  const stock = purchasedStock(productSnap);
+                  const qty = Number(item.quantity) || 0;
+                  const line = {
+                    ingredientId: productSnap.id, name: dishName, unit: productSnap.unit || 'piece',
+                    qty, unitCost: stock.wac, totalCost: Math.round(qty * stock.wac * 100) / 100,
+                    stockInHand: stock.qty, shortfall: Math.max(0, qty - stock.qty),
+                  };
+                  return {
+                    consumption: [line], totalCost: line.totalCost, recipeMissing: false,
+                    costIncomplete: !stock.initialized || stock.wac <= 0,
+                    hasShortfall: line.shortfall > 0,
+                  };
+                })()
+              : computeSaleConsumption(recipe, ingredientById, sizeKind, kgAmount, item.quantity);
             const totalCost = result.totalCost;
             const itemCostPrice = item.quantity > 0 ? totalCost / item.quantity : 0;
             const profit = (item.unitPrice * item.quantity) - totalCost;
@@ -691,7 +709,9 @@ const NewSale: React.FC = () => {
                 id: crypto.randomUUID(), shopId, productId: line.ingredientId, productName: line.name,
                 action: 'sale', type: 'sale', change: -line.qty, quantityChange: -line.qty,
                 newStock: Math.max(0, line.stockInHand - line.qty),
-                reason: `Recipe consumption: ${item.productName} x ${item.quantity}`,
+                reason: mode === 'purchased'
+                  ? `Ready-made sale: ${item.productName} x ${item.quantity}`
+                  : `Recipe consumption: ${item.productName} x ${item.quantity}`,
                 notes: `${fmtRecipeQty(line.qty)} ${line.unit} for ${item.productName} x ${item.quantity} @ WAC ${line.unitCost}`
                   + (line.shortfall > 0 ? ` — SHORTFALL ${fmtRecipeQty(line.shortfall)} ${line.unit} (stock clamped at 0)` : ''),
                 ...actorMeta, createdAt: timestampIso, createdAtClient: timestampIso
@@ -703,7 +723,7 @@ const NewSale: React.FC = () => {
               quantity: item.quantity, unitPrice: item.unitPrice, costPrice: itemCostPrice,
               totalPrice: item.unitPrice * item.quantity, totalCost, profit,
               saleType: item.saleType, refillAmount: null,
-              dishName, sizeLabel: item.sizeLabel || null, sizeKind, kgAmount: kgAmount ?? null,
+              dishName, dishMode: mode, sizeLabel: item.sizeLabel || null, sizeKind, kgAmount: kgAmount ?? null,
               ingredientConsumption: result.consumption,
               recipeMissing: result.recipeMissing,
               costIncomplete: result.costIncomplete,

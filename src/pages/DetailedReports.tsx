@@ -1,4 +1,4 @@
-﻿import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { 
   FileText, 
   Download, 
@@ -21,11 +21,23 @@ import * as XLSX from 'xlsx';
 import { toDisplayDate } from '../lib/dates';
 import { getSalesCogs } from '../lib/finance';
 import { ingredientValue, isIngredient } from '../lib/recipes';
+import { isInventoryPurchaseRow, parseBillData } from '../lib/bills';
+import { parseInventoryPurchase, purchaseSummary } from '../lib/inventory';
 
 // Reports read exactly the chosen dates, page by page, with no fixed window.
 // saleDate is set on every sale; saleDateClient is Firestore JSON on old rows.
 const REPORT_SALES: DateRangeQuery = { table: 'sales', dateColumn: 'saleDate' };
 const REPORT_EXPENSES: DateRangeQuery = { table: 'expenses', dateColumn: 'expenseDate' };
+
+const readableDescription = (item: any): string => {
+  const purchase = parseInventoryPurchase(item?.description);
+  if (purchase) return `Inventory Purchase — ${purchaseSummary(purchase.lines)}`;
+  const bill = parseBillData(item?.description);
+  if (bill) return bill.kind === 'inventory'
+    ? `Inventory Bill — ${purchaseSummary(bill.purchaseLines || [])}`
+    : `Bill — ${bill.vendor}${bill.description ? `: ${bill.description}` : ''}`;
+  return item?.description || (item?.items ? item.items.map((i: any) => i.name).join(', ') : '');
+};
 
 /** 'yyyy-MM-dd' from a date input, read as a local calendar day. */
 const localDay = (value: string): Date => {
@@ -87,7 +99,7 @@ const DetailedReports: React.FC = () => {
       ID: item.id,
       Date: format(toDisplayDate(item.saleDate || item.expenseDate, item.saleDateClient || item.createdAtClient) || new Date(), 'yyyy-MM-dd'),
       Amount: item.totalAmount || item.amount,
-      Description: item.description || (item.items ? item.items.map((i: any) => i.name).join(', ') : ''),
+      Description: readableDescription(item),
       Payment: item.paymentMethod || '-'
     })));
     const wb = XLSX.utils.book_new();
@@ -202,6 +214,7 @@ const DetailedReports: React.FC = () => {
           return isWithinInterval(d, { start: startDate, end: endDate });
         });
         const filteredExpenses = expenses.filter(e => {
+          if (isInventoryPurchaseRow(e)) return false;
           const d = e.expenseDate?.toDate ? e.expenseDate.toDate() : new Date(e.expenseDate);
           return isWithinInterval(d, { start: startDate, end: endDate });
         });
@@ -373,7 +386,7 @@ const DetailedReports: React.FC = () => {
                     <td className="px-8 py-5 text-[10px] font-bold font-mono text-slate-400 tracking-widest">#{item.id.slice(-6).toUpperCase()}</td>
                     <td className="px-8 py-5">
                       <div className="max-w-xs truncate text-sm font-bold text-slate-900">
-                        {item.description || (item.items ? item.items.map((i: any) => i.name).join(', ') : '-')}
+                        {readableDescription(item) || '-'}
                       </div>
                     </td>
                     <td className="px-8 py-5 text-sm font-bold text-slate-900">{formatCurrency(item.totalAmount || item.amount)}</td>

@@ -6,8 +6,17 @@
 // ingredient purchases capitalised to inventory (not expense), receipts and
 // payments only move cash/bank and AR/AP.
 
-import { ageingBucket, parseBillData, toBill } from './bills';
-import { ingredientValue, isIngredient } from './recipes';
+import { ageingBucket, isInventoryPurchaseRow, parseBillData, toBill } from './bills';
+import { dishModeOf, ingredientValue, isIngredient, purchasedValue } from './recipes';
+import { MENU_DISHES } from './menuData';
+import { INVENTORY_PURCHASE_CATEGORY, INVENTORY_PURCHASE_PREFIX } from './inventory';
+
+const MENU_DISH_CATEGORY = new Map(MENU_DISHES.map(d => [d.name, d.category]));
+
+/** Ready-made (purchased-mode) dish rows with real, initialized stock. */
+export const readyMadeProducts = (products: any[]): any[] =>
+  products.filter(p => MENU_DISH_CATEGORY.has(p?.name)
+    && dishModeOf(MENU_DISH_CATEGORY.get(p.name), p.brand) === 'purchased');
 
 export interface AccountingData {
   sales: any[];
@@ -75,6 +84,8 @@ export const profitAndLoss = (
   for (const expense of data.expenses) {
     // Bills and immediate expenses both live here; each row is recognised
     // once on its date. Bill payments are finance payouts, not expenses.
+    // Inventory purchases are capitalised to inventory, never P&L expense.
+    if (isInventoryPurchaseRow(expense)) continue;
     if (!inRange(dateOf(expense.expenseDate), start, end)) continue;
     totalExpenses += num(expense.amount);
     const category = expense.category || 'Miscellaneous';
@@ -103,6 +114,8 @@ export interface BalanceSheet {
   totalCashAndBank: number;
   accountsReceivable: number;
   inventory: number;
+  inventoryIngredients: number;
+  inventoryReadyMade: number;
   totalAssets: number;
   accountsPayable: number;
   totalLiabilities: number;
@@ -138,9 +151,13 @@ export const balanceSheet = (data: AccountingData, asOf: Date): BalanceSheet => 
   const accountsReceivable = money(
     data.customers.reduce((acc, c) => acc + Math.max(0, num(c.creditBalance)), 0),
   );
-  const inventory = money(
+  const inventoryIngredients = money(
     data.products.filter(isIngredient).reduce((acc, p) => acc + ingredientValue(p), 0),
   );
+  const inventoryReadyMade = money(
+    readyMadeProducts(data.products).reduce((acc, p) => acc + purchasedValue(p), 0),
+  );
+  const inventory = money(inventoryIngredients + inventoryReadyMade);
   const totalAssets = money(totalCashAndBank + accountsReceivable + inventory);
 
   let accountsPayable = 0;
@@ -169,6 +186,8 @@ export const balanceSheet = (data: AccountingData, asOf: Date): BalanceSheet => 
     totalCashAndBank,
     accountsReceivable,
     inventory,
+    inventoryIngredients,
+    inventoryReadyMade,
     totalAssets,
     accountsPayable,
     totalLiabilities: accountsPayable,
@@ -186,6 +205,8 @@ export interface CashFlow {
   expensesPaid: number;
   billPayments: number;
   ingredientPurchasesPaid: number;
+  /** All inventory purchases paid (ingredients + ready-made, paid-now + bill payments). */
+  inventoryPurchasesPaid: number;
   otherPayouts: number;
   openingBalancesIn: number;
   reversalsNet: number;
@@ -215,7 +236,12 @@ export const cashFlow = (data: AccountingData, start: Date, end: Date): CashFlow
     const description = String(tx.description || '');
     if (tx.type === 'sale') receiptsFromCustomers += signed;
     else if (tx.type === 'creditPayment') creditPaymentsReceived += signed;
+    else if (tx.type === 'expense'
+      && (tx.category === INVENTORY_PURCHASE_CATEGORY || description.startsWith(INVENTORY_PURCHASE_PREFIX))) {
+      ingredientPurchasesPaid += -signed;
+    }
     else if (tx.type === 'expense') expensesPaid += -signed;
+    else if (tx.type === 'payout' && description.startsWith('Inventory purchase')) ingredientPurchasesPaid += -signed;
     else if (tx.type === 'payout' && description.startsWith('Bill payment:')) billPayments += -signed;
     else if (tx.type === 'payout' && description.startsWith('Ingredient purchase:')) ingredientPurchasesPaid += -signed;
     else if (tx.type === 'payout') otherPayouts += -signed;
@@ -234,6 +260,7 @@ export const cashFlow = (data: AccountingData, start: Date, end: Date): CashFlow
     expensesPaid: money(expensesPaid),
     billPayments: money(billPayments),
     ingredientPurchasesPaid: money(ingredientPurchasesPaid),
+    inventoryPurchasesPaid: money(ingredientPurchasesPaid),
     otherPayouts: money(otherPayouts),
     openingBalancesIn: money(openingBalancesIn),
     reversalsNet: money(reversalsNet),

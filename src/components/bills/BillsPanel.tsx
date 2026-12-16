@@ -8,6 +8,13 @@ import { buildActorMeta } from '../../lib/actor';
 import { formatCurrency, cn } from '../../lib/utils';
 import { recordPayout, type ActorMeta } from '../../lib/financeAccounts';
 import { serializeBill, toBill, type Bill } from '../../lib/bills';
+import InventoryPurchaseFields, {
+  emptyPurchaseLine, purchaseDraftTotal, type PurchaseLineDraft,
+} from '../inventory/InventoryPurchaseFields';
+import {
+  inventoryItemOptions, recordInventoryPurchase, reverseInventoryPurchase,
+} from '../../lib/inventoryPurchaseService';
+import { purchaseSummary } from '../../lib/inventory';
 import { friendlyError } from '../../lib/errors';
 
 // Bills = Accounts Payable. Expense is recognised once on the bill date
@@ -30,7 +37,8 @@ const BillsPanel: React.FC<{
   accounts: FinanceAccountRow[];
   categories: string[];
   isCashier: boolean;
-}> = ({ expenses, accounts, categories, isCashier }) => {
+  products: any[];
+}> = ({ expenses, accounts, categories, isCashier, products }) => {
   const { shopId, currentUser, userRole } = useAuth();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -40,8 +48,10 @@ const BillsPanel: React.FC<{
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     vendor: '', billDate: todayStr(), dueDate: '', category: 'Utilities',
-    description: '', amount: '',
+    description: '', amount: '', kind: 'expense' as 'expense' | 'inventory',
   });
+  const inventoryItems = useMemo(() => inventoryItemOptions(products), [products]);
+  const [purchaseLines, setPurchaseLines] = useState<PurchaseLineDraft[]>([]);
   const [pay, setPay] = useState({ amount: '', accountId: '', date: todayStr(), note: '' });
 
   const bills = useMemo(() => {
@@ -76,6 +86,30 @@ const BillsPanel: React.FC<{
 
   const createBill = async () => {
     if (!shopId || saving) return;
+    if (form.kind === 'inventory') {
+      if (!form.vendor.trim()) { toast.error('Vendor / supplier is required.'); return; }
+      if (!form.billDate) { toast.error('Bill date is required.'); return; }
+      const lines = purchaseLines
+        .filter(l => l.productId && (parseFloat(l.qty) || 0) > 0)
+        .map(l => ({ productId: l.productId, qty: parseFloat(l.qty) || 0, rate: parseFloat(l.rate) || 0 }));
+      if (lines.length === 0) { toast.error('Add at least one inventory item with quantity and rate.'); return; }
+      setSaving(true);
+      try {
+        const result = await recordInventoryPurchase({
+          shopId, actor: buildActor(), vendor: form.vendor,
+          description: form.description.trim() || undefined,
+          date: form.billDate, dueDate: form.dueDate || form.billDate,
+          lines, payment: { kind: 'bill' },
+        });
+        toast.success(`Inventory purchase bill recorded: ${formatCurrency(result.total)} payable to ${form.vendor.trim()}. Stock updated at weighted average cost; no P&L expense.`);
+        setShowAdd(false);
+        setForm({ vendor: '', billDate: todayStr(), dueDate: '', category: 'Utilities', description: '', amount: '', kind: 'expense' });
+        setPurchaseLines([]);
+      } catch (e: any) {
+        toast.error(friendlyError(e, 'The inventory purchase bill could not be saved.'));
+      } finally { setSaving(false); }
+      return;
+    }
     const amount = Number(form.amount);
     if (!form.vendor.trim()) { toast.error('Vendor / payee is required.'); return; }
     if (!(amount > 0) || !Number.isInteger(amount)) {
@@ -112,7 +146,7 @@ const BillsPanel: React.FC<{
       await db.expenses.put(row);
       toast.success(`Bill recorded: ${formatCurrency(amount)} payable to ${form.vendor.trim()}. Expense recognised on ${form.billDate}.`);
       setShowAdd(false);
-      setForm({ vendor: '', billDate: todayStr(), dueDate: '', category: 'Utilities', description: '', amount: '' });
+      setForm({ vendor: '', billDate: todayStr(), dueDate: '', category: 'Utilities', description: '', amount: '', kind: 'expense' });
     } catch (e: any) {
       toast.error(friendlyError(e, 'The bill could not be saved.'));
     } finally { setSaving(false); }
@@ -152,7 +186,9 @@ const BillsPanel: React.FC<{
         amount,
         paidTo: payFor.data.vendor || 'Vendor',
         category: 'supplierPayment',
-        description: `Bill payment: ${payFor.data.vendor} — ${payFor.data.description || payFor.category} (bill ${payFor.id.slice(-6).toUpperCase()})`,
+        description: payFor.data.kind === 'inventory'
+          ? `Inventory purchase payment: ${payFor.data.vendor} — ${purchaseSummary(payFor.data.purchaseLines || [])} (bill ${payFor.id.slice(-6).toUpperCase()})`
+          : `Bill payment: ${payFor.data.vendor} — ${payFor.data.description || payFor.category} (bill ${payFor.id.slice(-6).toUpperCase()})`,
         notes: pay.note.trim() || null,
         occurredAt: new Date(`${pay.date}T00:00:00`).toISOString(),
         actor: buildActor(),
@@ -190,8 +226,18 @@ const BillsPanel: React.FC<{
       toast.error('A bill with payments cannot be deleted. Reverse the payments first.');
       return;
     }
-    if (!window.confirm(`Delete unpaid bill from ${bill.data.vendor} (${formatCurrency(bill.total)})? Its expense will leave the P&L.`)) return;
+    const isInventory = bill.data.kind === 'inventory';
+    if (!window.confirm(isInventory
+      ? `Delete unpaid inventory purchase bill from ${bill.data.vendor} (${formatCurrency(bill.total)})? Purchased stock will be reversed.`
+      : `Delete unpaid bill from ${bill.data.vendor} (${formatCurrency(bill.total)})? Its expense will leave the P&L.`)) return;
     try {
+      if (isInventory) {
+        const expenseRow = expenses.find(e => e.id === bill.id);
+        if (!expenseRow || !shopId) throw new Error('Bill record not found locally. Refresh and try again.');
+        await reverseInventoryPurchase({ shopId, actor: buildActor(), expense: expenseRow });
+        toast.success('Inventory purchase bill deleted and stock reversed.');
+        return;
+      }
       const { error } = await supabase.from('expenses').delete().eq('id', bill.id);
       if (error) throw new Error(error.message);
       await db.expenses.delete(bill.id);
@@ -263,7 +309,14 @@ const BillsPanel: React.FC<{
                     <td className="px-5 py-4 font-bold text-slate-900">{bill.data.vendor}</td>
                     <td className="px-5 py-4 text-sm text-slate-600">
                       <span className="font-semibold text-slate-800">{bill.category}</span>
-                      {bill.data.description && <span className="block text-xs text-slate-400">{bill.data.description}</span>}
+                      {bill.data.kind === 'inventory' && (
+                        <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-100 text-teal-700">Inventory Purchase</span>
+                      )}
+                      <span className="block text-xs text-slate-400">
+                        {bill.data.kind === 'inventory'
+                          ? purchaseSummary(bill.data.purchaseLines || [])
+                          : bill.data.description}
+                      </span>
                     </td>
                     <td className="px-5 py-4 text-sm text-slate-500">{bill.billDate.slice(0, 10)}</td>
                     <td className={cn('px-5 py-4 text-sm font-semibold', bill.status === 'Overdue' ? 'text-rose-600' : 'text-slate-500')}>
@@ -336,11 +389,30 @@ const BillsPanel: React.FC<{
             <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
               <div>
                 <h2 className="text-xl font-bold text-slate-900">Add Bill (Payable)</h2>
-                <p className="text-xs text-slate-500 mt-0.5">Expense hits P&amp;L on bill date; pay later in full or parts.</p>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {form.kind === 'inventory'
+                    ? 'Inventory in now at weighted average cost; pay supplier later in full or parts. No P&L expense.'
+                    : 'Expense hits P&L on bill date; pay later in full or parts.'}
+                </p>
               </div>
               <button type="button" onClick={() => setShowAdd(false)} className="p-2 hover:bg-slate-100 rounded-xl text-slate-400"><X size={20} /></button>
             </div>
             <div className="p-6 space-y-4">
+              <div className="flex bg-slate-100 rounded-2xl p-1">
+                {([['expense', 'Expense Bill'], ['inventory', 'Inventory Purchase']] as const).map(([key, label]) => (
+                  <button key={key} type="button"
+                    onClick={() => {
+                      setForm({ ...form, kind: key });
+                      if (key === 'inventory' && purchaseLines.length === 0) {
+                        setPurchaseLines([emptyPurchaseLine(inventoryItems)]);
+                      }
+                    }}
+                    className={cn('flex-1 px-3 py-2.5 text-xs font-bold uppercase tracking-widest rounded-xl',
+                      form.kind === key ? 'bg-white text-violet-600 shadow-sm' : 'text-slate-400')}>
+                    {label}
+                  </button>
+                ))}
+              </div>
               <div>
                 <label className={labelCls}>Vendor / Payee</label>
                 <input className={inputCls} value={form.vendor} autoFocus placeholder="e.g. City Gas Co"
@@ -358,6 +430,9 @@ const BillsPanel: React.FC<{
                     onChange={e => setForm({ ...form, dueDate: e.target.value })} />
                 </div>
               </div>
+              {form.kind === 'inventory' ? (
+                <InventoryPurchaseFields items={inventoryItems} lines={purchaseLines} onChange={setPurchaseLines} />
+              ) : (
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={labelCls}>Category</label>
@@ -372,6 +447,7 @@ const BillsPanel: React.FC<{
                     onChange={e => setForm({ ...form, amount: e.target.value })} />
                 </div>
               </div>
+              )}
               <div>
                 <label className={labelCls}>Description</label>
                 <textarea className={cn(inputCls, 'h-20 resize-none')} value={form.description}
@@ -380,7 +456,9 @@ const BillsPanel: React.FC<{
               </div>
               <button type="button" onClick={createBill} disabled={saving}
                 className="w-full h-14 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-[20px] disabled:opacity-50">
-                {saving ? 'Saving...' : 'Record Bill'}
+                {saving ? 'Saving...' : form.kind === 'inventory'
+                  ? `Record Purchase Bill (${formatCurrency(purchaseDraftTotal(purchaseLines))} payable)`
+                  : 'Record Bill'}
               </button>
             </div>
           </div>

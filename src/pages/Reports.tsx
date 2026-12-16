@@ -8,10 +8,10 @@ import { fetchAllPages } from '../lib/fetchAllPages';
 import { formatCurrency, cn } from '../lib/utils';
 import LoadingSpinner from '../components/ui/LoadingSpinner';
 import {
-  balanceSheet, cashFlow, payables, profitAndLoss, receivables,
+  balanceSheet, cashFlow, payables, profitAndLoss, readyMadeProducts, receivables,
   type AccountingData,
 } from '../lib/accounting';
-import { ingredientValue, isIngredient } from '../lib/recipes';
+import { ingredientValue, isIngredient, purchasedStock, purchasedValue } from '../lib/recipes';
 
 // Accrual-basis, QBO-style reports. Revenue/COGS on sale date, expenses on
 // bill/expense date, purchases capitalised to inventory, receipts/payments
@@ -94,6 +94,11 @@ const Reports: React.FC = () => {
   const cf = useMemo(() => (data ? cashFlow(data, start, end) : null), [data, start, end]);
   const ar = useMemo(() => (data ? receivables(data, end) : []), [data, end]);
   const ap = useMemo(() => (data ? payables(data, end) : []), [data, end]);
+  const readyMadeRows = useMemo(
+    () => (data ? readyMadeProducts(data.products)
+      .sort((a: any, b: any) => (a.name || '').localeCompare(b.name || '')) : []),
+    [data],
+  );
   const ingredientRows = useMemo(
     () => (data ? data.products.filter(isIngredient)
       .sort((a: any, b: any) => (a.name || '').localeCompare(b.name || '')) : []),
@@ -116,7 +121,9 @@ const Reports: React.FC = () => {
     add('Balance Sheet', [
       ...bs.cashAndBank.map(r => ({ Line: r.name, Amount: r.balance })),
       { Line: 'Accounts Receivable', Amount: bs.accountsReceivable },
-      { Line: 'Inventory', Amount: bs.inventory },
+      { Line: 'Inventory - Ingredients', Amount: bs.inventoryIngredients },
+      { Line: 'Inventory - Ready-made Products', Amount: bs.inventoryReadyMade },
+      { Line: 'Total Inventory', Amount: bs.inventory },
       { Line: 'Total Assets', Amount: bs.totalAssets },
       { Line: 'Accounts Payable', Amount: bs.accountsPayable },
       { Line: 'Opening Balance Equity', Amount: bs.openingBalanceEquity },
@@ -128,7 +135,7 @@ const Reports: React.FC = () => {
       { Line: 'Credit payments received', Amount: cf.creditPaymentsReceived },
       { Line: 'Expenses paid', Amount: -cf.expensesPaid },
       { Line: 'Bill payments', Amount: -cf.billPayments },
-      { Line: 'Ingredient purchases paid', Amount: -cf.ingredientPurchasesPaid },
+      { Line: 'Inventory purchases paid', Amount: -cf.inventoryPurchasesPaid },
       { Line: 'Other payouts', Amount: -cf.otherPayouts },
       { Line: 'Opening balances in', Amount: cf.openingBalancesIn },
       { Line: 'Net change in cash & bank', Amount: cf.netChange },
@@ -137,10 +144,19 @@ const Reports: React.FC = () => {
     ]);
     add('Receivables', ar.map(r => ({ Customer: r.name, Phone: r.phone, Balance: r.balance, ...r.ageing })));
     add('Payables', ap.map(r => ({ Vendor: r.vendor, Bills: r.bills, OldestDue: r.oldestDue, Balance: r.balance, ...r.ageing })));
-    add('Inventory', ingredientRows.map((i: any) => ({
-      Ingredient: i.name, Qty: Number(i.stockQuantity) || 0, Unit: i.unit,
-      WeightedAvgCost: Number(i.costPrice) || 0, Value: ingredientValue(i),
-    })));
+    add('Inventory', [
+      ...ingredientRows.map((i: any) => ({
+        Type: 'Ingredient', Item: i.name, Qty: Number(i.stockQuantity) || 0, Unit: i.unit,
+        WeightedAvgCost: Number(i.costPrice) || 0, Value: ingredientValue(i),
+      })),
+      ...readyMadeRows.map((i: any) => {
+        const s = purchasedStock(i);
+        return {
+          Type: 'Ready-made Product', Item: i.name, Qty: s.qty, Unit: i.unit || 'piece',
+          WeightedAvgCost: s.wac, Value: purchasedValue(i),
+        };
+      }),
+    ]);
     XLSX.writeFile(wb, `Dawat_Al_Haram_Reports_${range.start}_to_${range.end}.xlsx`);
   };
 
@@ -282,7 +298,9 @@ const Reports: React.FC = () => {
             {bs.cashAndBank.map(r => <Row key={r.name} label={r.name} amount={r.balance} indent />)}
             <Row label="Total Cash & Bank" amount={bs.totalCashAndBank} bold />
             <Row label="Accounts Receivable (customer udhaar)" amount={bs.accountsReceivable} indent />
-            <Row label="Inventory (ingredients at weighted average)" amount={bs.inventory} indent />
+            <Row label="Inventory - Ingredients (weighted average)" amount={bs.inventoryIngredients} indent />
+            <Row label="Inventory - Ready-made Products (weighted average)" amount={bs.inventoryReadyMade} indent />
+            <Row label="Total Inventory" amount={bs.inventory} bold />
             <Row label="Total Assets" amount={bs.totalAssets} bold />
             <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Liabilities</p>
             <Row label="Accounts Payable (open bills)" amount={bs.accountsPayable} indent />
@@ -315,7 +333,7 @@ const Reports: React.FC = () => {
           <Row label="Credit payments received (udhaar)" amount={cf.creditPaymentsReceived} indent />
           <Row label="Expenses paid" amount={cf.expensesPaid} indent negative />
           <Row label="Bill payments" amount={cf.billPayments} indent negative />
-          <Row label="Ingredient purchases paid" amount={cf.ingredientPurchasesPaid} indent negative />
+          <Row label="Inventory purchases paid (ingredients + ready-made)" amount={cf.inventoryPurchasesPaid} indent negative />
           <Row label="Other payouts" amount={cf.otherPayouts} indent negative />
           {cf.reversalsNet !== 0 && <Row label="Reversals / adjustments (net)" amount={cf.reversalsNet} indent />}
           <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Financing</p>
@@ -327,7 +345,7 @@ const Reports: React.FC = () => {
             <span className="text-xl font-black text-violet-600">{formatCurrency(cf.closingCash)}</span>
           </div>
           <p className="text-xs text-slate-400 mt-3">
-            From the finance ledger. Ingredient purchases recorded as “Not paid yet” do not appear here until paid;
+            From the finance ledger. Inventory purchases recorded as an unpaid Bill do not appear here until paid;
             transfers between your own accounts net to zero and are excluded.
           </p>
         </Section>
@@ -357,7 +375,7 @@ const Reports: React.FC = () => {
       )}
 
       {data && bs && tab === 'inventory' && (
-        <Section title="Inventory Valuation — ingredients at weighted average cost">
+        <Section title="Inventory Valuation — at weighted average cost">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse min-w-[560px]">
               <thead>
@@ -382,14 +400,56 @@ const Reports: React.FC = () => {
                   </td></tr>
                 )}
               </tbody>
-              {ingredientRows.length > 0 && (
-                <tfoot>
-                  <tr className="bg-violet-50/60">
-                    <td className="py-3 px-3 font-extrabold text-slate-900" colSpan={3}>Total Inventory (Balance Sheet)</td>
-                    <td className="py-3 px-3 font-black text-violet-700">{formatCurrency(bs.inventory)}</td>
-                  </tr>
-                </tfoot>
-              )}
+              <tfoot>
+                <tr className="bg-slate-50">
+                  <td className="py-3 px-3 font-extrabold text-slate-900" colSpan={3}>Subtotal — Ingredients</td>
+                  <td className="py-3 px-3 font-black text-slate-900">{formatCurrency(bs.inventoryIngredients)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <h4 className="text-sm font-extrabold text-slate-900 uppercase tracking-wider mt-8 mb-3">
+            Ready-made Products — purchased items at weighted average cost
+          </h4>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[560px]">
+              <thead>
+                <tr className="text-slate-400 text-[10px] uppercase tracking-widest border-b border-slate-100">
+                  {['Product', 'Qty In Hand', 'Weighted Avg Cost', 'Value'].map(h => (
+                    <th key={h} className="py-3 px-3 font-bold">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {readyMadeRows.map((i: any) => {
+                  const s = purchasedStock(i);
+                  return (
+                    <tr key={i.id}>
+                      <td className="py-3 px-3 text-sm font-bold text-slate-900">{i.name}
+                        {!s.initialized && <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-700">Opening stock not set</span>}
+                      </td>
+                      <td className="py-3 px-3 text-sm text-slate-600">{s.qty} {i.unit || 'piece'}</td>
+                      <td className="py-3 px-3 text-sm text-slate-600">{formatCurrency(s.wac)} / {i.unit || 'piece'}</td>
+                      <td className="py-3 px-3 text-sm font-bold text-slate-900">{formatCurrency(purchasedValue(i))}</td>
+                    </tr>
+                  );
+                })}
+                {readyMadeRows.length === 0 && (
+                  <tr><td colSpan={4} className="py-10 text-center text-slate-400 font-semibold">
+                    No ready-made products. Naan/Roti appear here once the menu is loaded.
+                  </td></tr>
+                )}
+              </tbody>
+              <tfoot>
+                <tr className="bg-slate-50">
+                  <td className="py-3 px-3 font-extrabold text-slate-900" colSpan={3}>Subtotal — Ready-made Products</td>
+                  <td className="py-3 px-3 font-black text-slate-900">{formatCurrency(bs.inventoryReadyMade)}</td>
+                </tr>
+                <tr className="bg-violet-50/60">
+                  <td className="py-3 px-3 font-extrabold text-slate-900" colSpan={3}>Total Inventory (Balance Sheet)</td>
+                  <td className="py-3 px-3 font-black text-violet-700">{formatCurrency(bs.inventory)}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </Section>

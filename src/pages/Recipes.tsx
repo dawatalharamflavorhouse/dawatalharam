@@ -14,13 +14,16 @@ import LoadingSpinner from '../components/ui/LoadingSpinner';
 import { MENU_CATEGORIES, MENU_DISHES, type MenuDish } from '../lib/menuData';
 import { loadRestaurantMenu } from '../lib/seedData';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { recordPayout } from '../lib/financeAccounts';
 import {
   COMMON_INGREDIENTS, INGREDIENT_CATEGORY, INGREDIENT_UNITS,
-  ingredientValue, isIngredient, parseRecipe, recipeTabCost,
+  dishModeOf, ingredientValue, isIngredient, parseRecipe, purchasedStock,
+  purchasedValue, recipeTabCost,
   serializeRecipe, weightedAverageCost, roundMoney,
-  type DishRecipe, type RecipeLine, type RecipeTab,
+  type DishMode, type DishRecipe, type RecipeLine, type RecipeTab,
 } from '../lib/recipes';
+import {
+  recordInventoryPurchase, setDishMode, setOpeningStock,
+} from '../lib/inventoryPurchaseService';
 
 // Recipes section: Half and Full recipes are separate standards; 2kg/3kg
 // multiply the Full recipe and 1.5kg = Full + Half (see lib/recipes.ts).
@@ -40,6 +43,9 @@ interface EditorState {
   productId: string;
   recipe: DishRecipe;
   tab: RecipeTab;
+  mode: DishMode;
+  openingQty: string;
+  openingRate: string;
 }
 
 const Recipes: React.FC = () => {
@@ -78,13 +84,27 @@ const Recipes: React.FC = () => {
     return map;
   }, [products]);
 
-  const totalInventoryValue = useMemo(
+  const readyMadeDishes = useMemo(
+    () => MENU_DISHES.filter(dish => dishModeOf(dish.category, productByName.get(dish.name)?.brand) === 'purchased'),
+    [productByName],
+  );
+  const ingredientInventoryValue = useMemo(
     () => roundMoney(ingredients.reduce((acc: number, i: any) => acc + ingredientValue(i), 0)),
     [ingredients],
   );
+  const readyMadeInventoryValue = useMemo(
+    () => roundMoney(readyMadeDishes.reduce(
+      (acc, dish) => acc + purchasedValue(productByName.get(dish.name)), 0)),
+    [readyMadeDishes, productByName],
+  );
+  const totalInventoryValue = roundMoney(ingredientInventoryValue + readyMadeInventoryValue);
   const dishesWithRecipe = useMemo(
     () => MENU_DISHES.filter(dish => {
-      const recipe = parseRecipe(productByName.get(dish.name)?.brand);
+      const product = productByName.get(dish.name);
+      if (dishModeOf(dish.category, product?.brand) === 'purchased') {
+        return purchasedStock(product).initialized;
+      }
+      const recipe = parseRecipe(product?.brand);
       return recipe.half.length + recipe.full.length + recipe.regular.length > 0;
     }).length,
     [productByName],
@@ -188,53 +208,31 @@ const Recipes: React.FC = () => {
     if (rate < 0) { toast.error('Purchase rate cannot be negative.'); return; }
     setSaving(true);
     try {
-      // Re-read the live row so the weighted average uses current stock/cost.
-      const { data: live, error: readError } = await supabase
-        .from('products').select('*').eq('id', purchaseFor.id).single();
-      if (readError || !live) throw new Error('Could not read current ingredient stock. Check connection and try again.');
-      const payAccount = purchase.accountId
-        ? financeAccounts.find(a => a.id === purchase.accountId) : null;
-      const purchaseAmount = Math.round(qty * rate);
-      if (payAccount && purchaseAmount > Math.round(Number(payAccount.balance) || 0)) {
-        throw new Error(`Insufficient balance in ${payAccount.name} for this purchase. Choose another account or 'Not paid yet'.`);
-      }
-      if (payAccount && purchaseAmount > 0) {
-        // Dr Inventory / Cr Cash-Bank. Unpaid purchases stay out of cash flow
-        // until paid (record the payable as a Bill if it will be paid later).
-        await recordPayout({
-          shopId, accountId: payAccount.id, amount: purchaseAmount,
-          paidTo: purchase.supplier.trim() || 'Ingredient supplier',
-          category: 'supplierPayment',
-          description: `Ingredient purchase: ${purchaseFor.name} ${qty} ${purchaseFor.unit || ''}`,
-          notes: `Purchase on ${purchase.date} @ ${rate} per ${purchaseFor.unit || 'unit'}`,
-          occurredAt: new Date(`${purchase.date}T00:00:00`).toISOString(),
-          actor: {
-            createdBy: actorMeta.createdBy,
-            actorRole: actorMeta.actorRole === 'cashier' ? 'cashier' : 'admin',
-            actorName: actorMeta.actorName,
-          },
-        });
-      }
-      const qtyInHand = Number(live.stockQuantity) || 0;
-      const currentWac = Number(live.costPrice) || 0;
-      const newWac = weightedAverageCost(qtyInHand, currentWac, qty, rate);
-      const newQty = Math.round((qtyInHand + qty) * 1e6) / 1e6;
-      const ts = new Date().toISOString();
-      const { data: updated, error } = await supabase.from('products')
-        .update({ stockQuantity: newQty, costPrice: newWac, updatedAt: ts })
-        .eq('id', purchaseFor.id).select('*').single();
-      if (error) throw new Error(error.message);
-      await writeLog({
-        productId: purchaseFor.id, productName: purchaseFor.name,
-        action: 'purchase', type: 'purchase',
-        change: qty, quantityChange: qty, newStock: newQty,
-        reason: 'Ingredient purchase',
-        notes: `Purchased ${fmtQty(qty)} ${purchaseFor.unit || ''} @ ${formatCurrency(rate)} on ${purchase.date}`
-          + (purchase.supplier.trim() ? ` from ${purchase.supplier.trim()}` : '')
-          + `. Weighted average cost ${formatCurrency(currentWac)} -> ${formatCurrency(newWac)} per ${purchaseFor.unit || 'unit'}.`,
+      // Same underlying flow as Bills & Expenses: paid-now creates an
+      // Inventory Purchase record (cash out, no P&L expense), 'bill' creates
+      // a payable bill, 'unpaid' is inventory-only with no payable.
+      const payment = purchase.accountId === 'bill'
+        ? { kind: 'bill' as const }
+        : purchase.accountId
+          ? { kind: 'paid' as const, accountId: purchase.accountId }
+          : { kind: 'unpaid' as const };
+      const result = await recordInventoryPurchase({
+        shopId,
+        actor: {
+          createdBy: actorMeta.createdBy,
+          actorRole: actorMeta.actorRole === 'cashier' ? 'cashier' : 'admin',
+          actorName: actorMeta.actorName,
+        },
+        vendor: purchase.supplier.trim() || 'Supplier',
+        date: purchase.date,
+        dueDate: purchase.date,
+        lines: [{ productId: purchaseFor.id, qty, rate }],
+        payment,
       });
-      await refreshLocal([updated]);
-      toast.success(`${purchaseFor.name}: stock ${fmtQty(newQty)} ${purchaseFor.unit || ''}, weighted average cost ${formatCurrency(newWac)}/${purchaseFor.unit || 'unit'}.`);
+      refetchProducts();
+      const line = result.lines[0];
+      toast.success(`${purchaseFor.name}: stock ${fmtQty(line.newQty)} ${line.unit}, weighted average cost ${formatCurrency(line.newWac)}/${line.unit}.`
+        + (payment.kind === 'bill' ? ' Payable bill created in Bills & Expenses.' : ''));
       setPurchaseFor(null);
       setPurchase({ qty: '', rate: '', total: '', useTotal: false, date: new Date().toISOString().slice(0, 10), supplier: '', accountId: '' });
     } catch (e: any) { toast.error(e?.message || 'Could not record purchase.'); }
@@ -280,10 +278,14 @@ const Recipes: React.FC = () => {
   const openEditor = (dish: MenuDish) => {
     const product = productByName.get(dish.name);
     if (!product) { toast.error('Load the restaurant menu first.'); return; }
+    const stock = purchasedStock(product);
     setEditor({
       dish, productId: product.id,
       recipe: parseRecipe(product.brand),
       tab: dish.sizeType === 'piece' ? 'regular' : 'full',
+      mode: dishModeOf(dish.category, product.brand),
+      openingQty: stock.initialized ? String(stock.qty) : '',
+      openingRate: stock.wac ? String(stock.wac) : '',
     });
   };
 
@@ -296,9 +298,32 @@ const Recipes: React.FC = () => {
     };
     setSaving(true);
     try {
+      const actor = {
+        createdBy: actorMeta.createdBy,
+        actorRole: actorMeta.actorRole === 'cashier' ? 'cashier' as const : 'admin' as const,
+        actorName: actorMeta.actorName,
+      };
+      if (editor.mode === 'purchased') {
+        // Ready-made: no recipe needed. Opening stock fields set real stock
+        // (replacing the seeded placeholder); purchases then flow through
+        // Bills & Expenses / Purchase button at weighted average cost.
+        const hasOpening = editor.openingQty.trim() !== '';
+        await setDishMode({
+          shopId: shopId!, actor, productId: editor.productId, mode: 'purchased',
+          openingQty: hasOpening ? Math.max(0, parseFloat(editor.openingQty) || 0) : undefined,
+          openingRate: hasOpening ? Math.max(0, parseFloat(editor.openingRate) || 0) : undefined,
+        });
+        refetchProducts();
+        toast.success(`${editor.dish.name} is now Purchased / Ready-made. Buy it via Purchase or Bills & Expenses; COGS = weighted average cost per piece.`);
+        setEditor(null);
+        return;
+      }
       const ts = new Date().toISOString();
       const { data: updated, error } = await supabase.from('products')
-        .update({ brand: serializeRecipe(cleaned), updatedAt: ts })
+        .update({
+          brand: serializeRecipe({ ...cleaned, mode: 'cooked', stockInitialized: editor.recipe.stockInitialized }),
+          updatedAt: ts,
+        })
         .eq('id', editor.productId).select('*').single();
       if (error) throw new Error(error.message);
       await refreshLocal([updated]);
@@ -327,7 +352,7 @@ const Recipes: React.FC = () => {
         </div>
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Recipes</h1>
-          <p className="text-slate-500 text-sm">Dish recipes, ingredient inventory (weighted average) and exact food cost</p>
+          <p className="text-slate-500 text-sm">Dish recipes, ready-made products, ingredient inventory (weighted average) and exact food cost</p>
         </div>
       </header>
 
@@ -335,12 +360,12 @@ const Recipes: React.FC = () => {
         <div className="glass-card p-5 border-l-4 border-l-violet-500">
           <p className={labelCls}>Inventory Value (Balance Sheet)</p>
           <p className="text-2xl font-bold text-violet-600 mt-1">{formatCurrency(totalInventoryValue)}</p>
-          <p className="text-slate-400 text-xs mt-1">{ingredients.length} ingredients at weighted average cost</p>
+          <p className="text-slate-400 text-xs mt-1">{ingredients.length} ingredients + {readyMadeDishes.length} ready-made at weighted average cost</p>
         </div>
         <div className="glass-card p-5 border-l-4 border-l-emerald-500">
           <p className={labelCls}>Dishes With Recipe</p>
           <p className="text-2xl font-bold text-emerald-600 mt-1">{dishesWithRecipe} / 40</p>
-          <p className="text-slate-400 text-xs mt-1">Half and Full recipes are separate</p>
+          <p className="text-slate-400 text-xs mt-1">Recipes set / ready-made stock set</p>
         </div>
         <div className="glass-card p-5 border-l-4 border-l-amber-500">
           <p className={labelCls}>Ingredients Out Of Stock</p>
@@ -409,6 +434,8 @@ const Recipes: React.FC = () => {
                   {dishes.map(dish => {
                     const product = productByName.get(dish.name);
                     const recipe = parseRecipe(product?.brand);
+                    const mode = dishModeOf(dish.category, product?.brand);
+                    const stock = purchasedStock(product);
                     const halfCost = recipeTabCost(recipe.half, ingredientById);
                     const fullCost = recipeTabCost(recipe.full, ingredientById);
                     const regularCost = recipeTabCost(recipe.regular, ingredientById);
@@ -423,14 +450,26 @@ const Recipes: React.FC = () => {
                         <div className="flex-1 min-w-0">
                           <p className="font-bold text-slate-900">{dish.name}</p>
                           <div className="flex flex-wrap gap-1.5 mt-1.5">
-                            {dish.sizeType === 'piece'
-                              ? chip('Recipe', recipe.regular.length > 0)
-                              : <>{chip('Half', recipe.half.length > 0)}{chip('Full', recipe.full.length > 0)}</>}
+                            <span className={cn('px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider',
+                              mode === 'purchased' ? 'bg-teal-100 text-teal-700' : 'bg-violet-100 text-violet-700')}>
+                              {mode === 'purchased' ? 'Purchased / Ready-made' : 'Cooked (Recipe)'}
+                            </span>
+                            {mode === 'purchased'
+                              ? (stock.initialized
+                                ? <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-700">Stock {fmtQty(stock.qty)} {product?.unit || 'piece'}</span>
+                                : <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-700">Opening stock not set</span>)
+                              : dish.sizeType === 'piece'
+                                ? chip('Recipe', recipe.regular.length > 0)
+                                : <>{chip('Half', recipe.half.length > 0)}{chip('Full', recipe.full.length > 0)}</>}
                             {!product && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-700">Menu not loaded</span>}
                           </div>
                         </div>
                         <div className="text-sm text-slate-600 md:text-right shrink-0">
-                          {dish.sizeType === 'piece' ? (
+                          {mode === 'purchased' ? (
+                            <p>Purchase cost (WAC) <b className="text-slate-900">{formatCurrency(stock.wac)}</b> · Price {formatCurrency(dish.price ?? dish.fullPrice ?? 0)} · Margin <b className="text-emerald-600">{marginPct(dish.price ?? dish.fullPrice ?? 0, stock.wac)}</b>
+                              <span className="block text-xs text-slate-400">Stock {stock.initialized ? `${fmtQty(stock.qty)} ${product?.unit || 'piece'}` : 'not set'} · Value {formatCurrency(purchasedValue(product))}</span>
+                            </p>
+                          ) : dish.sizeType === 'piece' ? (
                             <p>Cost <b className="text-slate-900">{formatCurrency(regularCost.cost)}</b> · Price {formatCurrency(dish.price || 0)} · Margin <b className="text-emerald-600">{marginPct(dish.price || 0, regularCost.cost)}</b></p>
                           ) : (
                             <>
@@ -439,10 +478,19 @@ const Recipes: React.FC = () => {
                             </>
                           )}
                         </div>
-                        <button type="button" onClick={() => openEditor(dish)} disabled={!product}
-                          className="shrink-0 px-4 py-2.5 bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold rounded-xl disabled:opacity-40">
-                          {recipe.half.length + recipe.full.length + recipe.regular.length > 0 ? 'Edit Recipe' : 'Add Recipe'}
-                        </button>
+                        <div className="flex gap-2 shrink-0">
+                          {mode === 'purchased' && product && (
+                            <button type="button" onClick={() => setPurchaseFor(product)}
+                              className="px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold rounded-xl">
+                              Purchase
+                            </button>
+                          )}
+                          <button type="button" onClick={() => openEditor(dish)} disabled={!product}
+                            className="px-4 py-2.5 bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold rounded-xl disabled:opacity-40">
+                            {mode === 'purchased' ? 'Manage'
+                              : recipe.half.length + recipe.full.length + recipe.regular.length > 0 ? 'Edit Recipe' : 'Add Recipe'}
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
@@ -568,6 +616,53 @@ const Recipes: React.FC = () => {
               <button type="button" onClick={() => setEditor(null)} className="p-2 hover:bg-slate-50 rounded-xl text-slate-400 shrink-0"><X size={24} /></button>
             </div>
             <div className="p-6 space-y-5">
+              <div className="flex bg-slate-100 rounded-2xl p-1">
+                {([['cooked', 'Cooked (Recipe)'], ['purchased', 'Purchased / Ready-made']] as const).map(([key, label]) => (
+                  <button key={key} type="button" onClick={() => setEditor({ ...editor, mode: key })}
+                    className={cn('flex-1 px-3 py-2.5 text-xs font-bold uppercase tracking-widest rounded-xl',
+                      editor.mode === key ? 'bg-white text-violet-600 shadow-sm' : 'text-slate-400')}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {editor.mode === 'purchased' ? (
+                <div className="space-y-4">
+                  <p className="text-sm text-slate-500">
+                    Bought ready-made (e.g. naan from a shop for Rs 10, sold for {formatCurrency(editor.dish.price ?? editor.dish.fullPrice ?? 0)}).
+                    No recipe needed: purchases add stock at weighted average cost, each sale deducts stock and COGS = WAC per piece.
+                    Buy through the Purchase button or Bills &amp; Expenses → Inventory Purchase.
+                  </p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className={labelCls}>Opening Stock (pieces)</label>
+                      <input className={inputCls} type="number" min="0" step="1" value={editor.openingQty}
+                        placeholder="e.g. 100"
+                        onChange={e => setEditor({ ...editor, openingQty: e.target.value })} />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Opening Cost / Piece (Rs)</label>
+                      <input className={inputCls} type="number" min="0" step="0.01" value={editor.openingRate}
+                        placeholder="e.g. 10"
+                        onChange={e => setEditor({ ...editor, openingRate: e.target.value })} />
+                    </div>
+                  </div>
+                  <p className="text-[11px] font-semibold text-slate-400">
+                    Set opening stock once if you already have pieces in hand; leave blank to start from zero and record purchases.
+                    The old placeholder stock is ignored until opening stock or a first purchase is recorded.
+                  </p>
+                  {(() => {
+                    const wac = parseFloat(editor.openingRate) || 0;
+                    const price = editor.dish.price ?? editor.dish.fullPrice ?? 0;
+                    return (
+                      <div className="p-5 bg-teal-50/60 rounded-2xl border border-teal-100 space-y-1">
+                        <div className="flex justify-between font-bold text-slate-700"><span>Purchase cost (WAC)</span><span className="text-teal-700">{formatCurrency(wac)}</span></div>
+                        <div className="flex justify-between text-sm text-slate-500"><span>Selling price</span><span>{formatCurrency(price)}</span></div>
+                        <div className="flex justify-between text-sm text-slate-500"><span>Gross margin</span><span className="font-bold text-emerald-600">{formatCurrency(roundMoney(price - wac))} ({marginPct(price, wac)})</span></div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              ) : (<>
               {editor.dish.sizeType !== 'piece' && (
                 <div className="flex bg-slate-100 rounded-2xl p-1">
                   {(['half', 'full'] as RecipeTab[]).map(t => (
@@ -648,9 +743,12 @@ const Recipes: React.FC = () => {
                 );
               })()}
 
+              </>)}
               <button type="button" onClick={saveRecipe} disabled={saving}
                 className="w-full h-14 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-[20px] flex items-center justify-center gap-2 disabled:opacity-50">
-                <Check size={20} /> {saving ? 'Saving...' : `Save ${editor.dish.name} Recipe`}
+                <Check size={20} /> {saving ? 'Saving...' : editor.mode === 'purchased'
+                  ? `Save ${editor.dish.name} as Purchased / Ready-made`
+                  : `Save ${editor.dish.name} Recipe`}
               </button>
             </div>
           </div>
@@ -664,7 +762,7 @@ const Recipes: React.FC = () => {
             <div className="p-6 border-b border-slate-100 flex items-start justify-between">
               <div>
                 <h2 className="text-xl font-bold text-slate-900">Purchase — {purchaseFor.name}</h2>
-                <p className="text-sm text-slate-500 mt-1">In hand {fmtQty(Number(purchaseFor.stockQuantity) || 0)} {purchaseFor.unit} · WAC {formatCurrency(Number(purchaseFor.costPrice) || 0)}/{purchaseFor.unit}</p>
+                <p className="text-sm text-slate-500 mt-1">In hand {fmtQty(isIngredient(purchaseFor) ? (Number(purchaseFor.stockQuantity) || 0) : purchasedStock(purchaseFor).qty)} {purchaseFor.unit || 'piece'} · WAC {formatCurrency(Number(purchaseFor.costPrice) || 0)}/{purchaseFor.unit || 'piece'}</p>
               </div>
               <button type="button" onClick={() => setPurchaseFor(null)} className="p-2 hover:bg-slate-50 rounded-xl text-slate-400"><X size={22} /></button>
             </div>
@@ -704,18 +802,20 @@ const Recipes: React.FC = () => {
                 <label className={labelCls}>Paid From</label>
                 <select className={inputCls} value={purchase.accountId}
                   onChange={e => setPurchase({ ...purchase, accountId: e.target.value })}>
-                  <option value="">Not paid yet (no cash/bank movement)</option>
+                  <option value="">Not paid yet (no cash/bank movement, no payable)</option>
+                  <option value="bill">Not paid yet — create Bill (payable, pay in parts)</option>
                   {financeAccounts.map(a => (
                     <option key={a.id} value={a.id}>{a.name} (Avail: {formatCurrency(Number(a.balance) || 0)})</option>
                   ))}
                 </select>
-                <p className="text-[11px] text-slate-400 mt-1">Purchase is capitalised to inventory, not expensed. If unpaid, also add it as a Bill to track the payable.</p>
+                <p className="text-[11px] text-slate-400 mt-1">Purchase is capitalised to inventory, not expensed. Paid-now appears in Bills &amp; Expenses as Inventory Purchase; unpaid can create a payable Bill.</p>
               </div>
               {(() => {
                 const qty = parseFloat(purchase.qty) || 0;
                 const rate = purchaseRate();
-                const newWac = weightedAverageCost(Number(purchaseFor.stockQuantity) || 0, Number(purchaseFor.costPrice) || 0, qty, rate);
-                const newQty = (Number(purchaseFor.stockQuantity) || 0) + qty;
+                const baseQty = isIngredient(purchaseFor) ? (Number(purchaseFor.stockQuantity) || 0) : purchasedStock(purchaseFor).qty;
+                const newWac = weightedAverageCost(baseQty, Number(purchaseFor.costPrice) || 0, qty, rate);
+                const newQty = baseQty + qty;
                 return qty > 0 ? (
                   <div className="p-4 bg-violet-50/60 rounded-2xl border border-violet-100 text-sm space-y-1">
                     <div className="flex justify-between"><span className="text-slate-500">Purchase amount</span><b>{formatCurrency(roundMoney(qty * rate))}</b></div>

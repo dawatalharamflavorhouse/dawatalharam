@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { db } from './db';
 import { MENU_DISHES, dishBasePrice } from './menuData';
+import { defaultDishMode, serializeRecipe } from './recipes';
 
 /**
  * Loads the 40-dish restaurant menu into the shop's products.
@@ -30,7 +31,12 @@ export const loadRestaurantMenu = async (shopId: string) => {
       category: dish.category,
       costPrice: 0,
       sellingPrice: dishBasePrice(dish),
-      stockQuantity: 9999,
+      // Purchased/ready-made dishes (Naan/Roti) start with real zero stock;
+      // cooked dishes keep the high placeholder (stock comes from recipes).
+      stockQuantity: defaultDishMode(dish.category) === 'purchased' ? 0 : 9999,
+      brand: defaultDishMode(dish.category) === 'purchased'
+        ? serializeRecipe({ half: [], full: [], regular: [], mode: 'purchased', stockInitialized: true })
+        : null,
       minStockLevel: 0,
       unit: dish.sizeType === 'kg' ? 'kg' : dish.sizeType === 'portion' ? 'portion' : 'piece',
       shopId,

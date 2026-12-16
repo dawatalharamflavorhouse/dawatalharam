@@ -11,6 +11,11 @@
 // Each payment is a finance 'payout' transaction (supplierPayment) from a
 // cash/bank account, so balances move through the existing ledger.
 
+import {
+  cleanPurchaseLines, isInventoryPurchaseExpense,
+  type InventoryPurchaseLine,
+} from './inventory';
+
 export const BILL_PREFIX = 'bill:v1:';
 
 export interface BillPayment {
@@ -31,6 +36,12 @@ export interface BillData {
   dueDate: string;
   description: string;
   payments: BillPayment[];
+  /** 'expense' (default): expense hits P&L on bill date.
+   *  'inventory': purchase capitalised to inventory, NOT a P&L expense;
+   *  payable still tracked and paid in parts. */
+  kind?: 'expense' | 'inventory';
+  /** Inventory purchase lines (kind === 'inventory'). */
+  purchaseLines?: InventoryPurchaseLine[];
 }
 
 export interface Bill {
@@ -70,11 +81,14 @@ export const parseBillData = (description: unknown): BillData | null => {
             txId: p.txId ? String(p.txId) : undefined,
           }))
       : [];
+    const purchaseLines = cleanPurchaseLines(parsed?.purchaseLines);
     return {
       vendor: String(parsed?.vendor || ''),
       dueDate: String(parsed?.dueDate || ''),
       description: String(parsed?.description || ''),
       payments,
+      ...(parsed?.kind === 'inventory' ? { kind: 'inventory' as const } : {}),
+      ...(purchaseLines.length ? { purchaseLines } : {}),
     };
   } catch {
     return null;
@@ -128,4 +142,12 @@ export const ageingBucket = (
   if (days <= 30) return '1-30 days';
   if (days <= 60) return '31-60 days';
   return '60+ days';
+};
+
+/** True for expense rows that are inventory purchases (paid-now or bill):
+ *  capitalised to inventory, excluded from P&L expenses. */
+export const isInventoryPurchaseRow = (expense: { description?: string | null }): boolean => {
+  if (isInventoryPurchaseExpense(expense)) return true;
+  const data = parseBillData(expense?.description);
+  return data?.kind === 'inventory';
 };

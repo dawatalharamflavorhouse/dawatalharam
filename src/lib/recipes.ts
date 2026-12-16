@@ -23,10 +23,20 @@ export interface RecipeLine {
   qty: number;
 }
 
+export type DishMode = 'cooked' | 'purchased';
+
 export interface DishRecipe {
   half: RecipeLine[];
   full: RecipeLine[];
   regular: RecipeLine[];
+  /** 'cooked' = recipe costing; 'purchased' = ready-made bought-in product
+   *  (e.g. naan from a shop: buy Rs.10, sell Rs.30, COGS = WAC per piece).
+   *  Undefined = default by category (Naan / Roti purchased, rest cooked). */
+  mode?: DishMode;
+  /** Purchased mode: opening stock/purchase has been recorded, so the dish
+   *  row's stockQuantity/costPrice are real. Before that, the seeded 9999
+   *  placeholder stock is ignored (effective stock 0). */
+  stockInitialized?: boolean;
 }
 
 export interface IngredientLike {
@@ -53,6 +63,40 @@ export interface ConsumptionLine {
 
 export const emptyRecipe = (): DishRecipe => ({ half: [], full: [], regular: [] });
 
+/** Default mode when none was explicitly saved: naan/roti are bought in. */
+export const defaultDishMode = (category: string | null | undefined): DishMode =>
+  category === 'Naan / Roti' ? 'purchased' : 'cooked';
+
+export const dishModeOf = (
+  category: string | null | undefined,
+  brand: unknown,
+): DishMode => parseRecipe(brand).mode ?? defaultDishMode(category);
+
+/**
+ * Effective stock/WAC for a purchased (ready-made) dish. Until opening
+ * stock or a purchase is recorded, the menu-load placeholder (9999) must
+ * not pollute inventory or COGS, so effective stock is 0.
+ */
+export const purchasedStock = (
+  product: IngredientLike & { brand?: unknown } | null | undefined,
+): { qty: number; wac: number; initialized: boolean } => {
+  const initialized = parseRecipe(product?.brand).stockInitialized === true;
+  if (!initialized) return { qty: 0, wac: Number(product?.costPrice) || 0, initialized };
+  return {
+    qty: Math.max(0, Number(product?.stockQuantity) || 0),
+    wac: Number(product?.costPrice) || 0,
+    initialized,
+  };
+};
+
+/** Inventory value of a purchased dish (0 until stock is initialized). */
+export const purchasedValue = (
+  product: IngredientLike & { brand?: unknown } | null | undefined,
+): number => {
+  const s = purchasedStock(product);
+  return roundMoney(s.qty * s.wac);
+};
+
 const cleanLines = (value: unknown): RecipeLine[] => {
   if (!Array.isArray(value)) return [];
   const out: RecipeLine[] = [];
@@ -75,6 +119,8 @@ export const parseRecipe = (brand: unknown): DishRecipe => {
       half: cleanLines(parsed?.half),
       full: cleanLines(parsed?.full),
       regular: cleanLines(parsed?.regular),
+      ...(parsed?.mode === 'purchased' || parsed?.mode === 'cooked' ? { mode: parsed.mode } : {}),
+      ...(parsed?.stockInitialized === true ? { stockInitialized: true } : {}),
     };
   } catch {
     return emptyRecipe();
@@ -86,6 +132,8 @@ export const serializeRecipe = (recipe: DishRecipe): string =>
     half: cleanLines(recipe.half),
     full: cleanLines(recipe.full),
     regular: cleanLines(recipe.regular),
+    ...(recipe.mode ? { mode: recipe.mode } : {}),
+    ...(recipe.stockInitialized ? { stockInitialized: true } : {}),
   });
 
 export const recipeHasLines = (recipe: DishRecipe, tab?: RecipeTab): boolean =>
