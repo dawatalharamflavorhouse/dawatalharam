@@ -258,3 +258,45 @@ export const reportSection = (type: AccountType): string => {
     default: return 'Expenses';
   }
 };
+
+/** Own ledger account id for an inventory item, e.g. Inventory - Rice. */
+export const itemAccountId = (productId: string): string => `inv-item-${productId}`;
+
+/**
+ * Every inventory item gets its OWN ledger account under Inventory -
+ * Ingredients / Inventory - Ready-made (Talha: "we purchase rice, we create
+ * COA for Rice... Rice should go to its own ledger"). Idempotent: existing
+ * item accounts/links are kept; items linked only to a parent group (or not
+ * linked) get their own account created and linked.
+ */
+export const ensureItemAccounts = (
+  coa: CoaDocument,
+  items: Array<{ id: string; name: string; kind: 'ingredient' | 'readyMade' }>,
+): { coa: CoaDocument; changed: boolean } => {
+  const accounts = [...coa.accounts];
+  const itemLinks = { ...coa.itemLinks };
+  let changed = false;
+  for (const item of items) {
+    const ownId = itemAccountId(item.id);
+    const link = itemLinks[item.id];
+    const linkedAccount = link ? accounts.find(a => a.id === link.inventoryAccountId) : undefined;
+    const hasOwnLedger = !!linkedAccount && linkedAccount.id !== 'inventory'
+      && linkedAccount.id !== DEFAULT_INVENTORY_ACCOUNT.ingredient
+      && linkedAccount.id !== DEFAULT_INVENTORY_ACCOUNT.readyMade;
+    if (!accounts.some(a => a.id === ownId) && !hasOwnLedger) {
+      accounts.push({
+        id: ownId, name: `Inventory - ${item.name}`, type: 'Inventory',
+        detailType: 'Inventory', parentId: DEFAULT_INVENTORY_ACCOUNT[item.kind], active: true,
+      });
+      changed = true;
+    }
+    if (!hasOwnLedger) {
+      itemLinks[item.id] = {
+        inventoryAccountId: ownId,
+        cogsAccountId: link?.cogsAccountId || DEFAULT_COGS_ACCOUNT,
+      };
+      changed = true;
+    }
+  }
+  return { coa: { ...coa, accounts, itemLinks }, changed };
+};

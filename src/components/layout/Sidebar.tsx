@@ -3,7 +3,6 @@ import toast from 'react-hot-toast';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
-  Package,
   ShoppingCart,
   History,
   Users,
@@ -13,7 +12,6 @@ import {
   DollarSign,
   BarChart3,
   FileText,
-  ClipboardList,
   Settings,
   LogOut,
   Menu,
@@ -25,7 +23,6 @@ import {
   Sun,
   Home,
   Landmark,
-  ArrowLeftRight,
   ChefHat,
   BookOpen
 } from 'lucide-react';
@@ -119,18 +116,15 @@ const Sidebar: React.FC = () => {
     { name: 'New Sale', path: '/', icon: ShoppingCart, roles: ['admin', 'cashier'] },
     { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, roles: ['admin'] },
     { name: 'Manage Cash', path: '/cash', icon: Landmark, roles: ['admin'] },
-    { name: 'Products', path: '/stock', icon: Package, roles: ['admin', 'cashier'] },
     { name: 'Recipes', path: '/recipes', icon: ChefHat, roles: ['admin'] },
     { name: 'Chart of Accounts', path: '/chart-of-accounts', icon: BookOpen, roles: ['admin'] },
     { name: 'Bills & Expenses', path: '/expenses', icon: DollarSign, roles: ['admin', 'cashier'] },
     { name: 'Credit / Customers', path: '/customers', icon: Users, roles: ['admin', 'cashier'] },
-    { name: 'Inventory Logs', path: '/inventory-logs', icon: ClipboardList, roles: ['admin', 'cashier'] },
   ];
 
   const bottomNavItems = [
     { name: 'Sales History', path: '/sales', icon: History, roles: ['admin', 'cashier'] },
     { name: 'Reports', path: '/reports/detailed', icon: FileText, roles: ['admin'] },
-    { name: 'Shop Transfers', path: '/transfers', icon: ArrowLeftRight, roles: ['admin'] },
   ];
 
   const filteredTopNav = topNavItems.filter(item => item.roles.includes(userRole || ''));

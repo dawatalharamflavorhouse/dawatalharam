@@ -312,7 +312,11 @@ const Reports: React.FC = () => {
             <Row label="Total Cash & Bank" amount={bs.totalCashAndBank} bold />
             <Row label="Accounts Receivable (customer udhaar)" amount={bs.accountsReceivable} indent />
             <Row label="Inventory - Ingredients (weighted average)" amount={bs.inventoryIngredients} indent />
+            {coa.accounts.filter(a => a.active && a.parentId === 'inventory-ingredients' && (coaBalances[a.id] || 0) !== 0)
+              .map(a => <Row key={a.id} label={`    ${a.name}`} amount={coaBalances[a.id] || 0} indent />)}
             <Row label="Inventory - Ready-made Products (weighted average)" amount={bs.inventoryReadyMade} indent />
+            {coa.accounts.filter(a => a.active && a.parentId === 'inventory-ready-made' && (coaBalances[a.id] || 0) !== 0)
+              .map(a => <Row key={a.id} label={`    ${a.name}`} amount={coaBalances[a.id] || 0} indent />)}
             <Row label="Total Inventory" amount={bs.inventory} bold />
             {customBsAccounts('Current Assets').map(a =>
               <Row key={a.id} label={a.name} amount={coaBalances[a.id] || 0} indent />)}

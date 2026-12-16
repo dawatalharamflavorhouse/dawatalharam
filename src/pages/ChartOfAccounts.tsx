@@ -8,9 +8,11 @@ import { fetchAllPages } from '../lib/fetchAllPages';
 import { formatCurrency, cn } from '../lib/utils';
 import LoadingSpinner from '../components/ui/LoadingSpinner';
 import {
-  ACCOUNT_TYPES, accountBalances, cogsAccounts, inventoryAccounts, linkForItem,
-  reportSection, type AccountType, type CoaAccount, type CoaDocument,
+  ACCOUNT_TYPES, accountBalances, cogsAccounts, ensureItemAccounts, inventoryAccounts,
+  itemAccountId, linkForItem, reportSection,
+  type AccountType, type CoaAccount, type CoaDocument,
 } from '../lib/coa';
+import { accountLedger, type LedgerEntry } from '../lib/ledger';
 import { loadCoa, saveCoa } from '../lib/coaStore';
 import type { AccountingData } from '../lib/accounting';
 import { readyMadeProducts } from '../lib/accounting';
@@ -29,7 +31,8 @@ const labelCls = 'block text-[11px] font-bold uppercase tracking-widest text-sla
 
 const ChartOfAccounts: React.FC = () => {
   const { shopId } = useAuth();
-  const [data, setData] = useState<AccountingData | null>(null);
+  const [data, setData] = useState<(AccountingData & { inventoryLogs?: any[] }) | null>(null);
+  const [ledgerFor, setLedgerFor] = useState<CoaAccount | null>(null);
   const [coa, setCoa] = useState<CoaDocument | null>(null);
   const [rowId, setRowId] = useState<string | null>(null);
   const [storageOk, setStorageOk] = useState(true);
@@ -53,17 +56,32 @@ const ChartOfAccounts: React.FC = () => {
       const fetchTable = (table: string, filterCol = 'shopId') =>
         fetchAllPages<any>((from, to) =>
           supabase.from(table).select('*').eq(filterCol, shopId).range(from, to));
-      const [sales, expenses, customers, products, accounts, financeTxs] = await Promise.all([
+      const [sales, expenses, customers, products, accounts, financeTxs, inventoryLogs] = await Promise.all([
         fetchTable('sales'), fetchTable('expenses'), fetchTable('customers'),
         fetchTable('products'), fetchTable('finance_accounts', 'ownerShopId'),
-        fetchTable('finance_transactions'),
+        fetchTable('finance_transactions'), fetchTable('inventory_logs'),
       ]);
-      setData({ sales, expenses, customers, products, accounts, financeTxs });
+      setData({ sales, expenses, customers, products, accounts, financeTxs, inventoryLogs });
       const categories = [...new Set(expenses.map((e: any) => e.category).filter(Boolean))];
       const result = await loadCoa(shopId, categories);
-      setCoa(result.coa);
+      // Every inventory item gets its own ledger account (Inventory - Rice).
+      const itemList = [
+        ...products.filter(isIngredient).map((p: any) => ({ id: p.id, name: p.name, kind: 'ingredient' as const })),
+        ...readyMadeProducts(products).map((p: any) => ({ id: p.id, name: p.name, kind: 'readyMade' as const })),
+      ];
+      const ensured = ensureItemAccounts(result.coa, itemList);
+      setCoa(ensured.coa);
       setRowId(result.rowId);
       setStorageOk(result.storageOk);
+      if (ensured.changed && result.storageOk) {
+        try {
+          const id = await saveCoa(shopId, result.rowId, ensured.coa);
+          setRowId(id);
+        } catch (e) {
+          console.warn('[COA] item ledger accounts could not be saved yet', e);
+          setStorageOk(false);
+        }
+      }
     } catch (e: any) {
       toast.error(e?.message || 'Chart of Accounts could not be loaded.');
     } finally {
@@ -137,21 +155,20 @@ const ChartOfAccounts: React.FC = () => {
     setSaving(true);
     try {
       let nextCoa = coa;
-      let inventoryAccountId = itemForm.inventoryAccountId;
       const subName = itemForm.newSubAccount.trim();
-      if (subName) {
-        const parentId = itemForm.kind === 'ingredient' ? 'inventory-ingredients' : 'inventory-ready-made';
-        const sub: CoaAccount = {
-          id: `acc-${crypto.randomUUID().slice(0, 8)}`, name: subName, type: 'Inventory',
-          detailType: 'Inventory', parentId, active: true,
-        };
-        nextCoa = { ...nextCoa, accounts: [...nextCoa.accounts, sub] };
-        inventoryAccountId = sub.id;
-      }
       const openingQty = parseFloat(itemForm.openingQty) || 0;
       const openingRate = parseFloat(itemForm.openingRate) || 0;
+      const productId = crypto.randomUUID();
+      // The item's own ledger account, e.g. Inventory - Rice.
+      const ownAccount: CoaAccount = {
+        id: itemAccountId(productId),
+        name: subName || `Inventory - ${name}`, type: 'Inventory', detailType: 'Inventory',
+        parentId: itemForm.inventoryAccountId, active: true,
+      };
+      nextCoa = { ...nextCoa, accounts: [...nextCoa.accounts, ownAccount] };
+      const inventoryAccountId = ownAccount.id;
       const product = {
-        id: crypto.randomUUID(), name, shopId,
+        id: productId, name, shopId,
         category: itemForm.kind === 'ingredient' ? INGREDIENT_CATEGORY : READY_MADE_CATEGORY,
         unit: itemForm.unit, stockQuantity: openingQty, costPrice: openingRate,
         sellingPrice: parseFloat(itemForm.sellingPrice) || 0, minStockLevel: 0,
@@ -173,7 +190,7 @@ const ChartOfAccounts: React.FC = () => {
       const id = await saveCoa(shopId, rowId, nextCoa);
       setRowId(id);
       setCoa(nextCoa);
-      toast.success(`${name} created and linked to its inventory + COGS accounts. Purchase it via Bills & Expenses → Inventory Purchase.`);
+      toast.success(`${name} created with its own ledger account "${ownAccount.name}". Purchase it via Bills & Expenses → Inventory Purchase.`);
       setItemForm(null);
       await load();
     } catch (e: any) {
@@ -287,6 +304,8 @@ const ChartOfAccounts: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-3 px-3 text-right whitespace-nowrap">
+                      <button type="button" className="text-sm font-bold text-teal-600 mr-3"
+                        onClick={() => setLedgerFor(account)}>Ledger</button>
                       <button type="button" className="text-sm font-bold text-violet-600 mr-3"
                         onClick={() => setAccountForm({
                           id: account.id, name: account.name, type: account.type,
@@ -360,6 +379,68 @@ const ChartOfAccounts: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {ledgerFor && data && (() => {
+        const entries: LedgerEntry[] = accountLedger(data, coa, ledgerFor,
+          items.map(i => ({ product: i.product, kind: i.kind })));
+        const closing = entries.length ? entries[entries.length - 1].runningBalance : 0;
+        const closingQty = entries.length ? entries[entries.length - 1].runningQty : 0;
+        return (
+          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-white rounded-[28px] w-full max-w-4xl max-h-[92vh] overflow-y-auto">
+              <div className="p-6 border-b border-slate-100 flex justify-between items-start">
+                <div>
+                  <h3 className="text-lg font-black text-slate-900">{ledgerFor.name} — Ledger</h3>
+                  <p className="text-xs text-slate-400 mt-1">
+                    {ledgerFor.type} · {ledgerFor.detailType} · Closing balance {formatCurrency(closing)}
+                    {ledgerFor.type === 'Inventory' && ` · Qty on hand ${closingQty}`}
+                  </p>
+                </div>
+                <button type="button" onClick={() => setLedgerFor(null)}><X size={20} /></button>
+              </div>
+              <div className="p-6 overflow-x-auto">
+                <table className="w-full text-left border-collapse min-w-[820px]">
+                  <thead>
+                    <tr className="text-slate-400 text-[10px] uppercase tracking-widest border-b border-slate-100">
+                      {['Date', 'Type', 'Description', 'Qty In', 'Qty Out', 'Rate', 'Debit', 'Credit', 'Running Qty', 'Balance'].map(h => (
+                        <th key={h} className="py-2.5 px-2 font-bold">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {entries.map((entry, idx) => (
+                      <tr key={idx}>
+                        <td className="py-2.5 px-2 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                          {entry.date === '0000-01-01' ? 'Opening' : entry.date}
+                        </td>
+                        <td className="py-2.5 px-2 text-xs font-bold text-slate-900 whitespace-nowrap">{entry.type}</td>
+                        <td className="py-2.5 px-2 text-xs text-slate-600">{entry.description}</td>
+                        <td className="py-2.5 px-2 text-xs text-slate-600">{entry.qtyIn || '-'}</td>
+                        <td className="py-2.5 px-2 text-xs text-slate-600">{entry.qtyOut || '-'}</td>
+                        <td className="py-2.5 px-2 text-xs text-slate-600">{entry.rate ? formatCurrency(entry.rate) : '-'}</td>
+                        <td className="py-2.5 px-2 text-xs font-semibold text-slate-900">{entry.debit ? formatCurrency(entry.debit) : '-'}</td>
+                        <td className="py-2.5 px-2 text-xs font-semibold text-slate-900">{entry.credit ? formatCurrency(entry.credit) : '-'}</td>
+                        <td className="py-2.5 px-2 text-xs text-slate-600">{ledgerFor.type === 'Inventory' ? entry.runningQty : '-'}</td>
+                        <td className="py-2.5 px-2 text-xs font-bold text-slate-900">{formatCurrency(entry.runningBalance)}</td>
+                      </tr>
+                    ))}
+                    {entries.length === 0 && (
+                      <tr><td colSpan={10} className="py-10 text-center text-slate-400 font-semibold">
+                        No entries yet for this account.
+                      </td></tr>
+                    )}
+                  </tbody>
+                </table>
+                <p className="text-[11px] text-slate-400 mt-4">
+                  Derived from recorded purchases, bills, sales COGS, adjustments and opening stock.
+                  Stock entered before ledger records appears as one Opening / prior balance line, so the
+                  closing balance ties to the Chart of Accounts, Balance Sheet and Inventory report.
+                </p>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {accountForm && (
         <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">
@@ -464,16 +545,16 @@ const ChartOfAccounts: React.FC = () => {
                 </div>
               )}
               <div>
-                <label className={labelCls}>Inventory Account</label>
+                <label className={labelCls}>Inventory Group (own ledger account is created under it)</label>
                 <select className={inputCls} value={itemForm.inventoryAccountId}
                   onChange={e => setItemForm({ ...itemForm, inventoryAccountId: e.target.value })}>
                   {inventoryAccounts(coa).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                 </select>
               </div>
               <div>
-                <label className={labelCls}>Or create sub-account for this item</label>
+                <label className={labelCls}>Ledger Account Name (optional)</label>
                 <input className={inputCls} value={itemForm.newSubAccount}
-                  placeholder="e.g. Inventory - Chicken (optional)"
+                  placeholder="Defaults to Inventory - Item Name"
                   onChange={e => setItemForm({ ...itemForm, newSubAccount: e.target.value })} />
               </div>
               <div>

@@ -12,16 +12,13 @@ import { SyncEngine } from './components/sync/SyncEngine';
 // Pages
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
-import Stock from './pages/Stock';
 import NewSale from './pages/NewSale';
 import Sales from './pages/Sales';
 import Customers from './pages/Customers';
 
 import Expenses from './pages/Expenses';
 import Reports from './pages/Reports';
-import InventoryLogs from './pages/InventoryLogs';
 import Settings from './pages/Settings';
-import Transfers from './pages/Transfers';
 import ManageCash from './pages/ManageCash';
 import Recipes from './pages/Recipes';
 import ChartOfAccounts from './pages/ChartOfAccounts';
@@ -71,12 +68,11 @@ function App() {
                 <Layout><Dashboard /></Layout>
               </ProtectedRoute>
             } />
-            
-            <Route path="/stock" element={
-              <ProtectedRoute>
-                <Layout><Stock /></Layout>
-              </ProtectedRoute>
-            } />
+            {/* Removed vape-shop sections (Talha, 2026-12-17): inventory is
+                managed via Chart of Accounts / Recipes / Bills & Expenses.
+                Old links redirect; underlying data and inventory_logs
+                writes are kept for audit. */}
+            <Route path="/stock" element={<Navigate to="/chart-of-accounts" replace />} />
             
             <Route path="/sales/new" element={
               <ProtectedRoute>
@@ -120,18 +116,8 @@ function App() {
                 <Layout><Reports /></Layout>
               </ProtectedRoute>
             } />
-            
-            <Route path="/inventory-logs" element={
-              <ProtectedRoute>
-                <Layout><InventoryLogs /></Layout>
-              </ProtectedRoute>
-            } />
-            
-            <Route path="/transfers" element={
-              <ProtectedRoute requiredRole="admin">
-                <Layout><Transfers /></Layout>
-              </ProtectedRoute>
-            } />
+            <Route path="/inventory-logs" element={<Navigate to="/chart-of-accounts" replace />} />
+            <Route path="/transfers" element={<Navigate to="/dashboard" replace />} />
 
             <Route path="/cash" element={
               <ProtectedRoute requiredRole="admin">
