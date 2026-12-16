@@ -13,7 +13,7 @@ import {
   type AccountType, type CoaAccount, type CoaDocument,
 } from '../lib/coa';
 import { accountLedger, type LedgerEntry } from '../lib/ledger';
-import { loadCoa, saveCoa } from '../lib/coaStore';
+import { isCoaConfigProduct, loadCoa, saveCoa } from '../lib/coaStore';
 import type { AccountingData } from '../lib/accounting';
 import { readyMadeProducts } from '../lib/accounting';
 import {
@@ -149,8 +149,14 @@ const ChartOfAccounts: React.FC = () => {
     if (!coa || !shopId || !itemForm || saving) return;
     const name = itemForm.name.trim();
     if (!name) { toast.error('Item name is required.'); return; }
-    if ((data?.products || []).some((p: any) => (p.name || '').toLowerCase() === name.toLowerCase())) {
-      toast.error(`"${name}" already exists.`); return;
+    // Idempotent retry: if the item row was already created by an earlier
+    // attempt whose COA save failed, reuse it instead of blocking/duplicating.
+    const existing = (data?.products || []).find((p: any) =>
+      !isCoaConfigProduct(p) && (p.name || '').toLowerCase() === name.toLowerCase()
+      && (isIngredient(p) || readyMadeProducts([p]).length > 0));
+    if (!existing && (data?.products || []).some((p: any) =>
+      !isCoaConfigProduct(p) && (p.name || '').toLowerCase() === name.toLowerCase())) {
+      toast.error(`"${name}" already exists as a menu dish.`); return;
     }
     setSaving(true);
     try {
@@ -158,39 +164,54 @@ const ChartOfAccounts: React.FC = () => {
       const subName = itemForm.newSubAccount.trim();
       const openingQty = parseFloat(itemForm.openingQty) || 0;
       const openingRate = parseFloat(itemForm.openingRate) || 0;
-      const productId = crypto.randomUUID();
+      const productId = existing?.id || crypto.randomUUID();
       // The item's own ledger account, e.g. Inventory - Rice.
       const ownAccount: CoaAccount = {
         id: itemAccountId(productId),
         name: subName || `Inventory - ${name}`, type: 'Inventory', detailType: 'Inventory',
         parentId: itemForm.inventoryAccountId, active: true,
       };
-      nextCoa = { ...nextCoa, accounts: [...nextCoa.accounts, ownAccount] };
+      if (!nextCoa.accounts.some(a => a.id === ownAccount.id)) {
+        nextCoa = { ...nextCoa, accounts: [...nextCoa.accounts, ownAccount] };
+      }
       const inventoryAccountId = ownAccount.id;
-      const product = {
-        id: productId, name, shopId,
-        category: itemForm.kind === 'ingredient' ? INGREDIENT_CATEGORY : READY_MADE_CATEGORY,
-        unit: itemForm.unit, stockQuantity: openingQty, costPrice: openingRate,
-        sellingPrice: parseFloat(itemForm.sellingPrice) || 0, minStockLevel: 0,
-        brand: itemForm.kind === 'readyMade'
-          ? serializeRecipe({ half: [], full: [], regular: [], mode: 'purchased', stockInitialized: true })
-          : null,
-        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
-      };
-      const { error } = await supabase.from('products').insert(product);
-      if (error) throw new Error(error.message);
-      await db.products.put(product as any);
+      if (existing) {
+        // Keep the stock already recorded; only fill opening stock when the
+        // earlier attempt left it at zero.
+        if ((Number(existing.stockQuantity) || 0) === 0 && openingQty > 0) {
+          const { error } = await supabase.from('products')
+            .update({ stockQuantity: openingQty, costPrice: openingRate, unit: itemForm.unit })
+            .eq('id', existing.id);
+          if (error) throw new Error(error.message);
+        }
+      } else {
+        const product = {
+          id: productId, name, shopId,
+          category: itemForm.kind === 'ingredient' ? INGREDIENT_CATEGORY : READY_MADE_CATEGORY,
+          unit: itemForm.unit, stockQuantity: openingQty, costPrice: openingRate,
+          sellingPrice: parseFloat(itemForm.sellingPrice) || 0, minStockLevel: 0,
+          brand: itemForm.kind === 'readyMade'
+            ? serializeRecipe({ half: [], full: [], regular: [], mode: 'purchased', stockInitialized: true })
+            : null,
+          createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        };
+        const { error } = await supabase.from('products').insert(product);
+        if (error) throw new Error(error.message);
+        await db.products.put(product as any);
+      }
       nextCoa = {
         ...nextCoa,
         itemLinks: {
           ...nextCoa.itemLinks,
-          [product.id]: { inventoryAccountId, cogsAccountId: itemForm.cogsAccountId },
+          [productId]: { inventoryAccountId, cogsAccountId: itemForm.cogsAccountId },
         },
       };
       const id = await saveCoa(shopId, rowId, nextCoa);
       setRowId(id);
       setCoa(nextCoa);
-      toast.success(`${name} created with its own ledger account "${ownAccount.name}". Purchase it via Bills & Expenses → Inventory Purchase.`);
+      toast.success(existing
+        ? `${name} already existed — linked to its ledger account "${ownAccount.name}" and saved. Opening stock kept.`
+        : `${name} created with its own ledger account "${ownAccount.name}". Purchase it via Bills & Expenses → Inventory Purchase.`);
       setItemForm(null);
       await load();
     } catch (e: any) {
