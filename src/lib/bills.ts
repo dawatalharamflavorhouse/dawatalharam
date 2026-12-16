@@ -130,18 +130,19 @@ export const toBill = (expense: any, today: Date = new Date()): Bill | null => {
   };
 };
 
-/** Ageing bucket by days past due date (or bill date when no due date). */
+/** QBO ageing bucket by days past due date (or bill date when no due date). */
 export const ageingBucket = (
   dateIso: string,
   today: Date = new Date(),
-): 'Current' | '1-30 days' | '31-60 days' | '60+ days' => {
+): 'Current' | '1 - 30' | '31 - 60' | '61 - 90' | '91 and over' => {
   const d = new Date(dateIso.length === 10 ? `${dateIso}T00:00:00` : dateIso);
   if (Number.isNaN(d.getTime())) return 'Current';
   const days = Math.floor((today.getTime() - d.getTime()) / 86400000);
   if (days <= 0) return 'Current';
-  if (days <= 30) return '1-30 days';
-  if (days <= 60) return '31-60 days';
-  return '60+ days';
+  if (days <= 30) return '1 - 30';
+  if (days <= 60) return '31 - 60';
+  if (days <= 90) return '61 - 90';
+  return '91 and over';
 };
 
 /** True for expense rows that are inventory purchases (paid-now or bill):

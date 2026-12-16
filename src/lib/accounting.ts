@@ -301,7 +301,7 @@ export const receivables = (data: AccountingData, today: Date = new Date()): Rec
     const totalCredit = creditSales.reduce((a, s) => a + s.credit, 0);
     let paidAllocation = Math.max(0, totalCredit - balance);
     const ageing: Record<string, number> = {
-      'Current': 0, '1-30 days': 0, '31-60 days': 0, '60+ days': 0,
+      'Current': 0, '1 - 30': 0, '31 - 60': 0, '61 - 90': 0, '91 and over': 0,
     };
     let allocated = 0;
     for (const sale of creditSales) {
@@ -340,7 +340,7 @@ export const payables = (data: AccountingData, today: Date = new Date()): Payabl
     const vendor = bill.data.vendor || 'Vendor';
     const row = byVendor.get(vendor) || {
       vendor, balance: 0, bills: 0, oldestDue: bill.data.dueDate || '',
-      ageing: { 'Current': 0, '1-30 days': 0, '31-60 days': 0, '60+ days': 0 },
+      ageing: { 'Current': 0, '1 - 30': 0, '31 - 60': 0, '61 - 90': 0, '91 and over': 0 },
     };
     row.balance = money(row.balance + bill.balance);
     row.bills += 1;

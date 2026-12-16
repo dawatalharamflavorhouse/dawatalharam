@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FileText, Download, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, Printer, RefreshCw } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { format, subDays } from 'date-fns';
+import { format } from 'date-fns';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import { fetchAllPages } from '../lib/fetchAllPages';
-import { formatCurrency, cn } from '../lib/utils';
+import { cn } from '../lib/utils';
 import LoadingSpinner from '../components/ui/LoadingSpinner';
 import {
   balanceSheet, cashFlow, payables, profitAndLoss, readyMadeProducts, receivables,
@@ -14,48 +14,115 @@ import {
 import { ingredientValue, isIngredient, purchasedStock, purchasedValue } from '../lib/recipes';
 import { useCoa } from '../hooks/useCoa';
 import { accountBalances, reportSection } from '../lib/coa';
+import {
+  AGEING_COLUMNS, COMPANY_NAME, DATE_PRESETS, formatQboAmount,
+  presetRange, qboDateLabel, qboPeriodLabel, type DatePreset,
+} from '../lib/qboReport';
 
-// Accrual-basis, QBO-style reports. Revenue/COGS on sale date, expenses on
-// bill/expense date, purchases capitalised to inventory, receipts/payments
-// move cash + AR/AP only. See lib/accounting.ts.
+// Accrual-basis reports in QuickBooks Online format. Calculations live in
+// lib/accounting.ts (revenue/COGS on sale date, expenses on bill/expense
+// date, purchases capitalised to inventory); this page is presentation:
+// QBO header block, indentation hierarchy, "Total <account>" rows,
+// parentheses negatives, section totals and double-underlined grand totals.
 
 type ReportTab = 'pl' | 'bs' | 'cf' | 'ar' | 'ap' | 'inventory';
 
 const TABS: Array<{ key: ReportTab; label: string }> = [
-  { key: 'pl', label: 'Profit & Loss' },
+  { key: 'pl', label: 'Profit and Loss' },
   { key: 'bs', label: 'Balance Sheet' },
-  { key: 'cf', label: 'Cash Flow' },
-  { key: 'ar', label: 'Receivables' },
-  { key: 'ap', label: 'Payables' },
-  { key: 'inventory', label: 'Inventory' },
+  { key: 'cf', label: 'Statement of Cash Flows' },
+  { key: 'ar', label: 'A/R Aging Summary' },
+  { key: 'ap', label: 'A/P Aging Summary' },
+  { key: 'inventory', label: 'Inventory Valuation Summary' },
 ];
 
-const Row: React.FC<{ label: string; amount: number; bold?: boolean; indent?: boolean; negative?: boolean }> =
-  ({ label, amount, bold, indent, negative }) => (
-    <div className={cn('flex justify-between items-center py-2.5 border-b border-slate-100', indent && 'pl-6')}>
-      <span className={cn('text-sm', bold ? 'font-extrabold text-slate-900' : 'font-medium text-slate-600')}>{label}</span>
-      <span className={cn('text-sm', bold ? 'font-black text-slate-900' : 'font-bold text-slate-700',
-        negative && amount !== 0 && 'text-rose-600')}>
-        {negative && amount !== 0 ? `- ${formatCurrency(Math.abs(amount))}` : formatCurrency(amount)}
-      </span>
-    </div>
-  );
+type RowKind = 'section' | 'line' | 'total' | 'grand';
+interface QboRow {
+  label: string;
+  amount?: number;
+  level: number;
+  kind: RowKind;
+  /** Collapse group this row belongs to (section header carries the key). */
+  group?: string;
+  /** True on the section header row itself (clickable chevron). */
+  groupHeader?: boolean;
+}
 
-const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
-  <div className="glass-card p-6 md:p-8">
-    <h3 className="text-base font-extrabold text-slate-900 uppercase tracking-wider mb-3">{title}</h3>
-    {children}
+const section = (label: string, level: number, group?: string): QboRow =>
+  ({ label, level, kind: 'section', group, groupHeader: !!group });
+const line = (label: string, amount: number, level: number, group?: string): QboRow =>
+  ({ label, amount, level, kind: 'line', group });
+const total = (label: string, amount: number, level: number): QboRow =>
+  ({ label, amount, level, kind: 'total' });
+const grand = (label: string, amount: number, level = 0): QboRow =>
+  ({ label, amount, level, kind: 'grand' });
+
+const QboHeader: React.FC<{ title: string; period: string }> = ({ title, period }) => (
+  <div className="text-center pb-4">
+    <div className="text-lg font-bold text-slate-900">{COMPANY_NAME}</div>
+    <div className="text-base font-semibold text-slate-800">{title}</div>
+    <div className="text-sm text-slate-600">{period}</div>
+    <div className="text-sm text-slate-600">Accrual Basis</div>
   </div>
 );
+
+/** QBO single-amount-column table ("Total" column) with collapse/expand. */
+const QboTable: React.FC<{ rows: QboRow[] }> = ({ rows }) => {
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const toggle = (group: string) => setCollapsed(prev => {
+    const next = new Set(prev);
+    if (next.has(group)) next.delete(group); else next.add(group);
+    return next;
+  });
+  return (
+    <table className="w-full border-collapse text-sm">
+      <thead>
+        <tr className="border-b border-slate-300">
+          <th className="text-left font-semibold text-slate-700 py-1.5" />
+          <th className="text-right font-semibold text-slate-700 py-1.5 w-44">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row, i) => {
+          if (row.group && !row.groupHeader && collapsed.has(row.group)) return null;
+          const isSection = row.kind === 'section';
+          const isTotal = row.kind === 'total';
+          const isGrand = row.kind === 'grand';
+          return (
+            <tr key={i}
+              className={cn(isTotal && 'border-t border-slate-400', isGrand && 'border-t border-slate-400')}
+              style={isGrand ? { borderBottom: '3px double #334155' } : undefined}>
+              <td className={cn('py-1 pr-4',
+                isSection || isTotal || isGrand ? 'font-bold text-slate-900' : 'text-slate-800')}
+                style={{ paddingLeft: `${row.level * 24 + 4}px` }}>
+                {row.groupHeader ? (
+                  <button type="button" onClick={() => toggle(row.group!)}
+                    className="qbo-collapse inline-flex items-center gap-1 font-bold text-slate-900">
+                    {collapsed.has(row.group!)
+                      ? <ChevronRight size={14} className="text-slate-400" />
+                      : <ChevronDown size={14} className="text-slate-400" />}
+                    {row.label}
+                  </button>
+                ) : row.label}
+              </td>
+              <td className={cn('py-1 text-right tabular-nums',
+                isTotal || isGrand ? 'font-bold text-slate-900' : 'text-slate-800')}>
+                {row.amount != null ? formatQboAmount(row.amount) : ''}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+};
 
 const Reports: React.FC = () => {
   const { shopId } = useAuth();
   const coa = useCoa(shopId);
   const [tab, setTab] = useState<ReportTab>('pl');
-  const [range, setRange] = useState({
-    start: format(subDays(new Date(), 29), 'yyyy-MM-dd'),
-    end: format(new Date(), 'yyyy-MM-dd'),
-  });
+  const [preset, setPreset] = useState<DatePreset>('thisMonth');
+  const [range, setRange] = useState(() => presetRange('thisMonth')!);
   const [data, setData] = useState<AccountingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -106,66 +173,178 @@ const Reports: React.FC = () => {
     () => (data ? accountBalances(data, coa, start, end) : {} as Record<string, number>),
     [data, coa, start, end],
   );
-  // Custom (non-system) balance-sheet accounts from the Chart of Accounts.
-  const customBsAccounts = (section: string) => coa.accounts.filter(a =>
-    a.active && !a.system && reportSection(a.type) === section);
+  // QBO splits equity into Retained Earnings (prior years) + Net Income
+  // (current year). Their sum is bs.retainedEarnings, unchanged.
+  const netIncomeCurrentYear = useMemo(
+    () => (data
+      ? profitAndLoss(data, new Date(end.getFullYear(), 0, 1), end).netProfit
+      : 0),
+    [data, end],
+  );
+  const customBsAccounts = (sectionName: string) => coa.accounts.filter(a =>
+    a.active && !a.system && reportSection(a.type) === sectionName);
   const ingredientRows = useMemo(
     () => (data ? data.products.filter(isIngredient)
       .sort((a: any, b: any) => (a.name || '').localeCompare(b.name || '')) : []),
     [data],
   );
 
+  const applyPreset = (next: DatePreset) => {
+    setPreset(next);
+    const r = presetRange(next);
+    if (r) setRange(r);
+  };
+
+  const plRows: QboRow[] = pl ? [
+    section('Income', 0, 'income'),
+    ...(pl.revenueByCategory.length
+      ? pl.revenueByCategory.map(r => line(r.category, r.amount, 1, 'income'))
+      : [line('Sales - Food', 0, 1, 'income')]),
+    total('Total Income', pl.totalRevenue, 0),
+    section('Cost of Goods Sold', 0, 'cogs'),
+    line('COGS - Food', pl.cogs, 1, 'cogs'),
+    total('Total Cost of Goods Sold', pl.cogs, 0),
+    total('Gross Profit', pl.grossProfit, 0),
+    section('Expenses', 0, 'expenses'),
+    ...(pl.expensesByCategory.length
+      ? pl.expensesByCategory.map(r => line(r.category, r.amount, 1, 'expenses'))
+      : [line('No expenses', 0, 1, 'expenses')]),
+    total('Total Expenses', pl.totalExpenses, 0),
+    total('Net Operating Income', pl.netProfit, 0),
+    section('Other Income', 0, 'otherIncome'),
+    total('Total Other Income', 0, 0),
+    section('Other Expenses', 0, 'otherExpenses'),
+    total('Total Other Expenses', 0, 0),
+    total('Net Other Income', 0, 0),
+    grand('Net Income', pl.netProfit),
+  ] : [];
+
+  const itemAccountRows = (parentId: string, group: string): QboRow[] =>
+    coa.accounts
+      .filter(a => a.active && a.parentId === parentId && (coaBalances[a.id] || 0) !== 0)
+      .map(a => line(a.name, coaBalances[a.id] || 0, 4, group));
+
+  const bsRows: QboRow[] = bs ? [
+    section('ASSETS', 0),
+    section('Current Assets', 1, 'currentAssets'),
+    section('Bank Accounts', 2, 'bank'),
+    ...bs.cashAndBank.map(r => line(r.name, r.balance, 3, 'bank')),
+    total('Total Bank Accounts', bs.totalCashAndBank, 2),
+    section('Accounts Receivable', 2, 'ar'),
+    line('Accounts Receivable', bs.accountsReceivable, 3, 'ar'),
+    total('Total Accounts Receivable', bs.accountsReceivable, 2),
+    section('Other Current Assets', 2, 'oca'),
+    section('Inventory - Ingredients', 3, 'invIng'),
+    ...itemAccountRows('inventory-ingredients', 'invIng'),
+    total('Total Inventory - Ingredients', bs.inventoryIngredients, 3),
+    section('Inventory - Ready-made Products', 3, 'invReady'),
+    ...itemAccountRows('inventory-ready-made', 'invReady'),
+    total('Total Inventory - Ready-made Products', bs.inventoryReadyMade, 3),
+    ...customBsAccounts('Current Assets').map(a => line(a.name, coaBalances[a.id] || 0, 3, 'oca')),
+    total('Total Other Current Assets', bs.inventory, 2),
+    total('Total Current Assets', bs.totalAssets, 1),
+    section('Fixed Assets', 1, 'fixed'),
+    ...customBsAccounts('Fixed Assets').map(a => line(a.name, coaBalances[a.id] || 0, 2, 'fixed')),
+    total('Total Fixed Assets',
+      customBsAccounts('Fixed Assets').reduce((sum, a) => sum + (coaBalances[a.id] || 0), 0), 1),
+    grand('TOTAL ASSETS', bs.totalAssets),
+    section('LIABILITIES AND EQUITY', 0),
+    section('Liabilities', 1),
+    section('Current Liabilities', 2, 'currentLiab'),
+    section('Accounts Payable', 3, 'ap'),
+    line('Accounts Payable', bs.accountsPayable, 4, 'ap'),
+    total('Total Accounts Payable', bs.accountsPayable, 3),
+    section('Other Current Liabilities', 3, 'ocl'),
+    ...customBsAccounts('Current Liabilities').map(a => line(a.name, coaBalances[a.id] || 0, 4, 'ocl')),
+    total('Total Other Current Liabilities',
+      customBsAccounts('Current Liabilities').reduce((sum, a) => sum + (coaBalances[a.id] || 0), 0), 3),
+    total('Total Current Liabilities', bs.totalLiabilities, 2),
+    section('Long-Term Liabilities', 2, 'ltl'),
+    ...customBsAccounts('Long-term Liabilities').map(a => line(a.name, coaBalances[a.id] || 0, 3, 'ltl')),
+    total('Total Long-Term Liabilities',
+      customBsAccounts('Long-term Liabilities').reduce((sum, a) => sum + (coaBalances[a.id] || 0), 0), 2),
+    total('Total Liabilities', bs.totalLiabilities, 1),
+    section('Equity', 1, 'equity'),
+    line('Owner Capital', coaBalances['owner-capital'] || 0, 2, 'equity'),
+    line('Opening Balance Equity', bs.openingBalanceEquity, 2, 'equity'),
+    line('Retained Earnings', bs.retainedEarnings - netIncomeCurrentYear, 2, 'equity'),
+    line('Net Income', netIncomeCurrentYear, 2, 'equity'),
+    total('Total Equity', bs.totalEquity, 1),
+    grand('TOTAL LIABILITIES AND EQUITY', bs.totalLiabilitiesAndEquity),
+    ...(bs.difference !== 0
+      ? [total('Difference (Assets - Liabilities - Equity) — does not balance', bs.difference, 0)]
+      : []),
+  ] : [];
+
+  const operatingNet = cf
+    ? cf.receiptsFromCustomers + cf.creditPaymentsReceived + cf.reversalsNet
+      - cf.expensesPaid - cf.billPayments - cf.inventoryPurchasesPaid - cf.otherPayouts
+    : 0;
+  const cfRows: QboRow[] = cf ? [
+    section('OPERATING ACTIVITIES', 0, 'operating'),
+    line('Receipts from customers', cf.receiptsFromCustomers, 1, 'operating'),
+    line('Credit payments received', cf.creditPaymentsReceived, 1, 'operating'),
+    line('Expenses paid', -cf.expensesPaid, 1, 'operating'),
+    line('Bill payments', -cf.billPayments, 1, 'operating'),
+    line('Inventory purchases paid', -cf.inventoryPurchasesPaid, 1, 'operating'),
+    line('Other payouts', -cf.otherPayouts, 1, 'operating'),
+    ...(cf.reversalsNet !== 0
+      ? [line('Reversals / adjustments (net)', cf.reversalsNet, 1, 'operating')] : []),
+    total('Net cash provided by operating activities', operatingNet, 0),
+    section('INVESTING ACTIVITIES', 0, 'investing'),
+    line('Fixed asset purchases / sales', 0, 1, 'investing'),
+    total('Net cash provided by investing activities', 0, 0),
+    section('FINANCING ACTIVITIES', 0, 'financing'),
+    line('Opening balances / capital in', cf.openingBalancesIn, 1, 'financing'),
+    total('Net cash provided by financing activities', cf.openingBalancesIn, 0),
+    total('Net increase (decrease) in cash', cf.netChange, 0),
+    line('Cash at beginning of period', cf.openingCash, 0),
+    grand('Cash at end of period', cf.closingCash),
+  ] : [];
+
   const exportExcel = () => {
     if (!data || !pl || !bs || !cf) return;
     const wb = XLSX.utils.book_new();
-    const add = (name: string, rows: Array<Record<string, unknown>>) =>
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), name);
-    add('Profit & Loss', [
-      ...pl.revenueByCategory.map(r => ({ Line: `Revenue — ${r.category}`, Amount: r.amount })),
-      { Line: 'Total Revenue', Amount: pl.totalRevenue },
-      { Line: 'COGS', Amount: -pl.cogs },
-      { Line: 'Gross Profit', Amount: pl.grossProfit },
-      ...pl.expensesByCategory.map(r => ({ Line: `Expense — ${r.category}`, Amount: -r.amount })),
-      { Line: 'Net Profit', Amount: pl.netProfit },
+    const add = (name: string, title: string, period: string, rows: Array<Array<string | number>>) => {
+      const sheet = XLSX.utils.aoa_to_sheet([
+        [COMPANY_NAME], [title], [period], ['Accrual Basis'], [], ...rows,
+      ]);
+      XLSX.utils.book_append_sheet(wb, sheet, name);
+    };
+    const qboRows = (rows: QboRow[]) => rows.map(r => [
+      `${'    '.repeat(r.level)}${r.label}`,
+      r.amount != null ? r.amount : '',
     ]);
-    add('Balance Sheet', [
-      ...bs.cashAndBank.map(r => ({ Line: r.name, Amount: r.balance })),
-      { Line: 'Accounts Receivable', Amount: bs.accountsReceivable },
-      { Line: 'Inventory - Ingredients', Amount: bs.inventoryIngredients },
-      { Line: 'Inventory - Ready-made Products', Amount: bs.inventoryReadyMade },
-      { Line: 'Total Inventory', Amount: bs.inventory },
-      { Line: 'Total Assets', Amount: bs.totalAssets },
-      { Line: 'Accounts Payable', Amount: bs.accountsPayable },
-      { Line: 'Opening Balance Equity', Amount: bs.openingBalanceEquity },
-      { Line: 'Retained Earnings', Amount: bs.retainedEarnings },
-      { Line: 'Total Liabilities & Equity', Amount: bs.totalLiabilitiesAndEquity },
+    add('Profit and Loss', 'Profit and Loss', qboPeriodLabel(start, end), qboRows(plRows));
+    add('Balance Sheet', 'Balance Sheet', `As of ${qboDateLabel(end)}`, qboRows(bsRows));
+    add('Cash Flows', 'Statement of Cash Flows', qboPeriodLabel(start, end), qboRows(cfRows));
+    add('A/R Aging Summary', 'A/R Aging Summary', `As of ${qboDateLabel(end)}`, [
+      ['Customer', ...AGEING_COLUMNS, 'Total'],
+      ...ar.map(r => [r.name, ...AGEING_COLUMNS.map(c => r.ageing[c] || 0), r.balance]),
+      ['TOTAL', ...AGEING_COLUMNS.map(c => ar.reduce((a, r) => a + (r.ageing[c] || 0), 0)),
+        ar.reduce((a, r) => a + r.balance, 0)],
     ]);
-    add('Cash Flow', [
-      { Line: 'Receipts from customers', Amount: cf.receiptsFromCustomers },
-      { Line: 'Credit payments received', Amount: cf.creditPaymentsReceived },
-      { Line: 'Expenses paid', Amount: -cf.expensesPaid },
-      { Line: 'Bill payments', Amount: -cf.billPayments },
-      { Line: 'Inventory purchases paid', Amount: -cf.inventoryPurchasesPaid },
-      { Line: 'Other payouts', Amount: -cf.otherPayouts },
-      { Line: 'Opening balances in', Amount: cf.openingBalancesIn },
-      { Line: 'Net change in cash & bank', Amount: cf.netChange },
-      { Line: 'Opening cash & bank', Amount: cf.openingCash },
-      { Line: 'Closing cash & bank', Amount: cf.closingCash },
+    add('A/P Aging Summary', 'A/P Aging Summary', `As of ${qboDateLabel(end)}`, [
+      ['Vendor', ...AGEING_COLUMNS, 'Total'],
+      ...ap.map(r => [r.vendor, ...AGEING_COLUMNS.map(c => r.ageing[c] || 0), r.balance]),
+      ['TOTAL', ...AGEING_COLUMNS.map(c => ap.reduce((a, r) => a + (r.ageing[c] || 0), 0)),
+        ap.reduce((a, r) => a + r.balance, 0)],
     ]);
-    add('Receivables', ar.map(r => ({ Customer: r.name, Phone: r.phone, Balance: r.balance, ...r.ageing })));
-    add('Payables', ap.map(r => ({ Vendor: r.vendor, Bills: r.bills, OldestDue: r.oldestDue, Balance: r.balance, ...r.ageing })));
-    add('Inventory', [
-      ...ingredientRows.map((i: any) => ({
-        Type: 'Ingredient', Item: i.name, Qty: Number(i.stockQuantity) || 0, Unit: i.unit,
-        WeightedAvgCost: Number(i.costPrice) || 0, Value: ingredientValue(i),
-      })),
+    add('Inventory Valuation', 'Inventory Valuation Summary', `As of ${qboDateLabel(end)}`, [
+      ['Item', 'Qty', 'Rate', 'Asset Value'],
+      ['Ingredients'],
+      ...ingredientRows.map((i: any) => [
+        `    ${i.name}`, Number(i.stockQuantity) || 0,
+        Number(i.costPrice) || 0, ingredientValue(i),
+      ]),
+      ['Total Ingredients', '', '', bs.inventoryIngredients],
+      ['Ready-made Products'],
       ...readyMadeRows.map((i: any) => {
         const s = purchasedStock(i);
-        return {
-          Type: 'Ready-made Product', Item: i.name, Qty: s.qty, Unit: i.unit || 'piece',
-          WeightedAvgCost: s.wac, Value: purchasedValue(i),
-        };
+        return [`    ${i.name}`, s.qty, s.wac, purchasedValue(i)];
       }),
+      ['Total Ready-made Products', '', '', bs.inventoryReadyMade],
+      ['TOTAL', '', '', bs.inventory],
     ]);
     XLSX.writeFile(wb, `Dawat_Al_Haram_Reports_${range.start}_to_${range.end}.xlsx`);
   };
@@ -173,323 +352,240 @@ const Reports: React.FC = () => {
   if (loading && !data) return <LoadingSpinner />;
 
   const ageingTable = (
-    rows: Array<{ name: string; sub: string; balance: number; ageing: Record<string, number> }>,
+    rows: Array<{ name: string; balance: number; ageing: Record<string, number> }>,
     nameLabel: string,
   ) => (
     <div className="overflow-x-auto">
-      <table className="w-full text-left border-collapse min-w-[720px]">
+      <table className="w-full border-collapse text-sm min-w-[760px]">
         <thead>
-          <tr className="text-slate-400 text-[10px] uppercase tracking-widest border-b border-slate-100">
-            {[nameLabel, 'Current', '1-30 days', '31-60 days', '60+ days', 'Total'].map(h => (
-              <th key={h} className="py-3 px-3 font-bold">{h}</th>
+          <tr className="border-b border-slate-300">
+            <th className="text-left font-semibold text-slate-700 py-1.5">{nameLabel}</th>
+            {AGEING_COLUMNS.map(c => (
+              <th key={c} className="text-right font-semibold text-slate-700 py-1.5 px-3">{c}</th>
             ))}
+            <th className="text-right font-semibold text-slate-700 py-1.5 px-3">Total</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody>
           {rows.map(r => (
             <tr key={r.name}>
-              <td className="py-3 px-3">
-                <span className="block text-sm font-bold text-slate-900">{r.name}</span>
-                {r.sub && <span className="block text-xs text-slate-400">{r.sub}</span>}
-              </td>
-              {['Current', '1-30 days', '31-60 days', '60+ days'].map(bucket => (
-                <td key={bucket} className="py-3 px-3 text-sm text-slate-600">
-                  {r.ageing[bucket] ? formatCurrency(r.ageing[bucket]) : '-'}
+              <td className="py-1 text-slate-800">{r.name}</td>
+              {AGEING_COLUMNS.map(c => (
+                <td key={c} className="py-1 px-3 text-right tabular-nums text-slate-800">
+                  {formatQboAmount(r.ageing[c] || 0)}
                 </td>
               ))}
-              <td className="py-3 px-3 text-sm font-extrabold text-slate-900">{formatCurrency(r.balance)}</td>
+              <td className="py-1 px-3 text-right tabular-nums font-semibold text-slate-900">
+                {formatQboAmount(r.balance)}
+              </td>
             </tr>
           ))}
           {rows.length === 0 && (
-            <tr><td colSpan={6} className="py-10 text-center text-slate-400 font-semibold">Nothing outstanding.</td></tr>
+            <tr><td colSpan={7} className="py-8 text-center text-slate-400">Nothing outstanding.</td></tr>
           )}
         </tbody>
-        {rows.length > 0 && (
-          <tfoot>
-            <tr className="bg-violet-50/60">
-              <td className="py-3 px-3 font-extrabold text-slate-900">Total</td>
-              {['Current', '1-30 days', '31-60 days', '60+ days'].map(bucket => (
-                <td key={bucket} className="py-3 px-3 font-bold text-slate-700">
-                  {formatCurrency(rows.reduce((a, r) => a + (r.ageing[bucket] || 0), 0))}
-                </td>
-              ))}
-              <td className="py-3 px-3 font-black text-violet-700">
-                {formatCurrency(rows.reduce((a, r) => a + r.balance, 0))}
+        <tfoot>
+          <tr className="border-t border-slate-400" style={{ borderBottom: '3px double #334155' }}>
+            <td className="py-1 font-bold text-slate-900">TOTAL</td>
+            {AGEING_COLUMNS.map(c => (
+              <td key={c} className="py-1 px-3 text-right tabular-nums font-bold text-slate-900">
+                {formatQboAmount(rows.reduce((a, r) => a + (r.ageing[c] || 0), 0))}
               </td>
-            </tr>
-          </tfoot>
-        )}
+            ))}
+            <td className="py-1 px-3 text-right tabular-nums font-bold text-slate-900">
+              {formatQboAmount(rows.reduce((a, r) => a + r.balance, 0))}
+            </td>
+          </tr>
+        </tfoot>
       </table>
     </div>
   );
 
+  const sheet = (title: string, period: string, children: React.ReactNode, footnote?: string) => (
+    <div className="qbo-print bg-white border border-slate-200 shadow-sm px-6 py-6 md:px-10">
+      <QboHeader title={title} period={period} />
+      {children}
+      {footnote && <p className="no-print text-xs text-slate-400 mt-4">{footnote}</p>}
+    </div>
+  );
+
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 pb-12">
-      <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 pl-14 md:pl-0">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-violet-600 flex items-center justify-center text-white shadow-lg shadow-violet-600/20">
-            <FileText size={24} />
+    <div className="space-y-4 animate-in fade-in duration-500 pb-12">
+      {/* QBO-style report toolbar */}
+      <div className="no-print glass-card p-4 space-y-4">
+        <div className="flex flex-wrap gap-1 bg-slate-100 border border-slate-200 rounded-xl p-1">
+          {TABS.map(t => (
+            <button key={t.key} type="button" onClick={() => setTab(t.key)}
+              className={cn('flex-1 min-w-[150px] px-3 py-2 text-xs font-bold rounded-lg transition-all',
+                tab === t.key ? 'bg-white text-violet-600 shadow-sm' : 'text-slate-500 hover:text-slate-700')}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Report period</label>
+            <select value={preset} onChange={e => applyPreset(e.target.value as DatePreset)}
+              className="block mt-1 px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-semibold text-slate-900">
+              {DATE_PRESETS.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
+            </select>
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Reports</h1>
-            <p className="text-slate-500 text-sm">Accrual basis — P&amp;L, balance sheet, cash flow, receivables, payables, inventory</p>
+            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">From</label>
+            <input type="date" value={range.start}
+              onChange={e => { setPreset('custom'); setRange({ ...range, start: e.target.value }); }}
+              className="block mt-1 px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-semibold text-slate-900" />
+          </div>
+          <div>
+            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">To</label>
+            <input type="date" value={range.end}
+              onChange={e => { setPreset('custom'); setRange({ ...range, end: e.target.value }); }}
+              className="block mt-1 px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-semibold text-slate-900" />
+          </div>
+          <button type="button" onClick={() => setReloadKey(k => k + 1)}
+            className="flex items-center gap-2 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm rounded-lg">
+            <RefreshCw size={15} /> Run report
+          </button>
+          <div className="flex gap-2 ml-auto">
+            <button type="button" onClick={() => window.print()} disabled={!data}
+              className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 text-slate-700 font-bold text-sm rounded-lg disabled:opacity-50">
+              <Printer size={15} /> Print
+            </button>
+            <button type="button" onClick={exportExcel} disabled={!data}
+              className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 text-slate-700 font-bold text-sm rounded-lg disabled:opacity-50">
+              <Download size={15} /> Export to Excel
+            </button>
           </div>
         </div>
-        <div className="flex gap-2">
-          <button type="button" onClick={() => setReloadKey(k => k + 1)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 text-slate-600 font-bold text-xs uppercase tracking-widest rounded-xl">
-            <RefreshCw size={16} /> Refresh
-          </button>
-          <button type="button" onClick={exportExcel} disabled={!data}
-            className="flex items-center gap-2 px-4 py-2.5 bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs uppercase tracking-widest rounded-xl disabled:opacity-50">
-            <Download size={16} /> Export Excel
-          </button>
-        </div>
-      </header>
-
-      <div className="glass-card p-4 flex flex-col md:flex-row md:items-end gap-4">
-        <div>
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">From</label>
-          <input type="date" value={range.start} onChange={e => setRange({ ...range, start: e.target.value })}
-            className="block mt-1 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900" />
-        </div>
-        <div>
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">To / As Of</label>
-          <input type="date" value={range.end} onChange={e => setRange({ ...range, end: e.target.value })}
-            className="block mt-1 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900" />
-        </div>
-        <p className="text-xs text-slate-400 md:pb-3">
-          P&amp;L and cash flow use the date range. Balance sheet, receivables, payables and inventory are as of the To date.
+        <p className="text-xs text-slate-400">
+          Profit and Loss and Statement of Cash Flows use the report period. Balance Sheet, aging and
+          inventory reports are as of the To date ({format(end, 'dd MMM yyyy')}).
         </p>
       </div>
 
-      <div className="flex flex-wrap bg-slate-100 border border-slate-200 rounded-2xl p-1">
-        {TABS.map(t => (
-          <button key={t.key} type="button" onClick={() => setTab(t.key)}
-            className={cn('flex-1 min-w-[130px] px-3 py-2.5 text-xs font-bold uppercase tracking-widest rounded-xl transition-all',
-              tab === t.key ? 'bg-white text-violet-600 shadow-sm' : 'text-slate-400 hover:text-slate-600')}>
-            {t.label}
-          </button>
-        ))}
-      </div>
-
       {error && (
-        <div role="alert" className="glass-card p-6 border-l-4 border-l-red-500">
+        <div role="alert" className="no-print glass-card p-6 border-l-4 border-l-red-500">
           <p className="text-sm font-bold text-red-600">Reports could not be loaded completely.</p>
-          <p className="text-xs text-slate-500 mt-1">{error} Tap Refresh to try again.</p>
+          <p className="text-xs text-slate-500 mt-1">{error} Tap Run report to try again.</p>
         </div>
       )}
 
-      {data && pl && bs && cf && tab === 'pl' && (
-        <Section title={`Profit & Loss · ${range.start} to ${range.end}`}>
-          <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Income</p>
-          {pl.revenueByCategory.map(r => <Row key={r.category} label={r.category} amount={r.amount} indent />)}
-          <Row label="Total Income" amount={pl.totalRevenue} bold />
-          <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Cost of Goods Sold</p>
-          <Row label="COGS - Food (recipe / ready-made cost, weighted average)" amount={pl.cogs} indent negative />
-          <Row label="Total Cost of Goods Sold" amount={pl.cogs} bold negative />
-          <Row label="Gross Profit" amount={pl.grossProfit} bold />
-          <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Expenses (bill/expense date)</p>
-          {pl.expensesByCategory.length === 0 && <Row label="No expenses in range" amount={0} indent />}
-          {pl.expensesByCategory.map(r => <Row key={r.category} label={r.category} amount={r.amount} indent negative />)}
-          <Row label="Total Expenses" amount={pl.totalExpenses} bold negative />
-          <div className="flex justify-between items-center py-4 bg-slate-50 rounded-xl px-4 mt-3">
-            <span className="text-base font-extrabold text-slate-900">Net Income</span>
-            <span className={cn('text-xl font-black', pl.netProfit >= 0 ? 'text-violet-600' : 'text-rose-600')}>
-              {formatCurrency(pl.netProfit)}
-            </span>
-          </div>
-          <p className="text-xs text-slate-400 mt-3">{pl.salesCount} sale(s) in range. Credit sales are included in revenue; unpaid amounts sit in Receivables.</p>
-        </Section>
+      {data && pl && tab === 'pl' && sheet(
+        'Profit and Loss', qboPeriodLabel(start, end),
+        <QboTable rows={plRows} />,
+        `${pl.salesCount} sale(s) in period. Credit sales are included in income; unpaid amounts sit in Accounts Receivable.`,
       )}
 
-      {data && bs && tab === 'bs' && (
-        <div className="space-y-6">
-          <Section title={`Balance Sheet · as of ${range.end}`}>
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Assets</p>
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Current Assets</p>
-            {bs.cashAndBank.map(r => <Row key={r.name} label={r.name} amount={r.balance} indent />)}
-            <Row label="Total Cash & Bank" amount={bs.totalCashAndBank} bold />
-            <Row label="Accounts Receivable (customer udhaar)" amount={bs.accountsReceivable} indent />
-            <Row label="Inventory - Ingredients (weighted average)" amount={bs.inventoryIngredients} indent />
-            {coa.accounts.filter(a => a.active && a.parentId === 'inventory-ingredients' && (coaBalances[a.id] || 0) !== 0)
-              .map(a => <Row key={a.id} label={`    ${a.name}`} amount={coaBalances[a.id] || 0} indent />)}
-            <Row label="Inventory - Ready-made Products (weighted average)" amount={bs.inventoryReadyMade} indent />
-            {coa.accounts.filter(a => a.active && a.parentId === 'inventory-ready-made' && (coaBalances[a.id] || 0) !== 0)
-              .map(a => <Row key={a.id} label={`    ${a.name}`} amount={coaBalances[a.id] || 0} indent />)}
-            <Row label="Total Inventory" amount={bs.inventory} bold />
-            {customBsAccounts('Current Assets').map(a =>
-              <Row key={a.id} label={a.name} amount={coaBalances[a.id] || 0} indent />)}
-            <Row label="Total Current Assets" amount={bs.totalAssets} bold />
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Fixed Assets</p>
-            {customBsAccounts('Fixed Assets').length === 0
-              ? <Row label="No fixed asset accounts" amount={0} indent />
-              : customBsAccounts('Fixed Assets').map(a =>
-                <Row key={a.id} label={a.name} amount={coaBalances[a.id] || 0} indent />)}
-            <Row label="Total Assets" amount={bs.totalAssets} bold />
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Liabilities</p>
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Current Liabilities</p>
-            <Row label="Accounts Payable (open bills)" amount={bs.accountsPayable} indent />
-            {customBsAccounts('Current Liabilities').map(a =>
-              <Row key={a.id} label={a.name} amount={coaBalances[a.id] || 0} indent />)}
-            <Row label="Total Current Liabilities" amount={bs.totalLiabilities} bold />
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Long-term Liabilities</p>
-            {customBsAccounts('Long-term Liabilities').length === 0
-              ? <Row label="No long-term liability accounts" amount={0} indent />
-              : customBsAccounts('Long-term Liabilities').map(a =>
-                <Row key={a.id} label={a.name} amount={coaBalances[a.id] || 0} indent />)}
-            <Row label="Total Liabilities" amount={bs.totalLiabilities} bold />
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Equity</p>
-            <Row label="Owner Capital" amount={coaBalances['owner-capital'] || 0} indent />
-            <Row label="Opening Balance Equity (balancing figure)" amount={bs.openingBalanceEquity} indent />
-            <Row label="Retained Earnings (cumulative net profit)" amount={bs.retainedEarnings} indent />
-            <Row label="Total Equity" amount={bs.totalEquity} bold />
-            <Row label="Total Liabilities & Equity" amount={bs.totalLiabilitiesAndEquity} bold />
-            <div className={cn('flex justify-between items-center py-4 rounded-xl px-4 mt-3',
-              bs.difference === 0 ? 'bg-emerald-50' : 'bg-rose-50')}>
-              <span className="text-base font-extrabold text-slate-900">Difference (Assets − Liabilities − Equity)</span>
-              <span className={cn('text-xl font-black', bs.difference === 0 ? 'text-emerald-600' : 'text-rose-600')}>
-                {formatCurrency(bs.difference)}
-              </span>
-            </div>
-          </Section>
-          <p className="text-xs text-slate-400">
-            Opening Balance Equity is the transparent balancing figure (opening cash/bank, stock and capital
-            brought in before these records). Receivables and inventory are current balances; cash/bank and
-            payables are computed as of the selected date.
-          </p>
-        </div>
+      {data && bs && tab === 'bs' && sheet(
+        'Balance Sheet', `As of ${qboDateLabel(end)}`,
+        <QboTable rows={bsRows} />,
+        'Opening Balance Equity is the transparent balancing figure (opening cash/bank, stock and capital brought in before these records). Receivables and inventory are current balances; cash/bank and payables are computed as of the selected date.',
       )}
 
-      {data && cf && tab === 'cf' && (
-        <Section title={`Cash Flow (direct method) · ${range.start} to ${range.end}`}>
-          <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Operating Activities</p>
-          <Row label="Receipts from customers (cash/online sales)" amount={cf.receiptsFromCustomers} indent />
-          <Row label="Credit payments received (udhaar)" amount={cf.creditPaymentsReceived} indent />
-          <Row label="Expenses paid" amount={cf.expensesPaid} indent negative />
-          <Row label="Bill payments" amount={cf.billPayments} indent negative />
-          <Row label="Inventory purchases paid (ingredients + ready-made)" amount={cf.inventoryPurchasesPaid} indent negative />
-          <Row label="Other payouts" amount={cf.otherPayouts} indent negative />
-          {cf.reversalsNet !== 0 && <Row label="Reversals / adjustments (net)" amount={cf.reversalsNet} indent />}
-          <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Investing Activities</p>
-          <Row label="Fixed asset purchases / sales" amount={0} indent />
-          <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Financing Activities</p>
-          <Row label="Opening balances / capital in" amount={cf.openingBalancesIn} indent />
-          <Row label="Net Change in Cash & Bank" amount={cf.netChange} bold />
-          <Row label="Opening Cash & Bank" amount={cf.openingCash} />
-          <div className="flex justify-between items-center py-4 bg-slate-50 rounded-xl px-4 mt-3">
-            <span className="text-base font-extrabold text-slate-900">Closing Cash & Bank</span>
-            <span className="text-xl font-black text-violet-600">{formatCurrency(cf.closingCash)}</span>
-          </div>
-          <p className="text-xs text-slate-400 mt-3">
-            From the finance ledger. Inventory purchases recorded as an unpaid Bill do not appear here until paid;
-            transfers between your own accounts net to zero and are excluded.
-          </p>
-        </Section>
+      {data && cf && tab === 'cf' && sheet(
+        'Statement of Cash Flows', qboPeriodLabel(start, end),
+        <QboTable rows={cfRows} />,
+        'Direct method, from the finance ledger. Inventory purchases recorded as an unpaid Bill do not appear here until paid; transfers between your own accounts net to zero and are excluded.',
       )}
 
-      {data && bs && tab === 'ar' && (
-        <Section title="Accounts Receivable — customer balances & ageing">
-          {ageingTable(ar.map(r => ({ name: r.name, sub: r.phone, balance: r.balance, ageing: r.ageing })), 'Customer')}
-          <p className="text-xs text-slate-400 mt-3">
-            Total {formatCurrency(ar.reduce((a, r) => a + r.balance, 0))} ties to Balance Sheet Accounts
-            Receivable {formatCurrency(bs.accountsReceivable)}. Ageing allocates payments oldest-first (FIFO).
-          </p>
-        </Section>
+      {data && bs && tab === 'ar' && sheet(
+        'A/R Aging Summary', `As of ${qboDateLabel(end)}`,
+        ageingTable(ar, 'Customer'),
+        `Total ties to Balance Sheet Accounts Receivable (${formatQboAmount(bs.accountsReceivable)}). Aging allocates payments oldest-first (FIFO).`,
       )}
 
-      {data && bs && tab === 'ap' && (
-        <Section title="Accounts Payable — vendor balances & ageing">
-          {ageingTable(ap.map(r => ({
-            name: r.vendor, sub: `${r.bills} open bill(s) · oldest due ${r.oldestDue || '-'}`,
-            balance: r.balance, ageing: r.ageing,
-          })), 'Vendor')}
-          <p className="text-xs text-slate-400 mt-3">
-            Total {formatCurrency(ap.reduce((a, r) => a + r.balance, 0))} ties to Balance Sheet Accounts
-            Payable {formatCurrency(bs.accountsPayable)} (as of today; balance sheet uses the selected date).
-          </p>
-        </Section>
+      {data && bs && tab === 'ap' && sheet(
+        'A/P Aging Summary', `As of ${qboDateLabel(end)}`,
+        ageingTable(ap.map(r => ({ name: r.vendor, balance: r.balance, ageing: r.ageing })), 'Vendor'),
+        `Total ties to Balance Sheet Accounts Payable (${formatQboAmount(bs.accountsPayable)}). Aging is by due date.`,
       )}
 
-      {data && bs && tab === 'inventory' && (
-        <Section title="Inventory Valuation — at weighted average cost">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[560px]">
-              <thead>
-                <tr className="text-slate-400 text-[10px] uppercase tracking-widest border-b border-slate-100">
-                  {['Ingredient', 'Qty In Hand', 'Weighted Avg Cost', 'Value'].map(h => (
-                    <th key={h} className="py-3 px-3 font-bold">{h}</th>
-                  ))}
+      {data && bs && tab === 'inventory' && sheet(
+        'Inventory Valuation Summary', `As of ${qboDateLabel(end)}`,
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-sm min-w-[560px]">
+            <thead>
+              <tr className="border-b border-slate-300">
+                <th className="text-left font-semibold text-slate-700 py-1.5">Item</th>
+                <th className="text-right font-semibold text-slate-700 py-1.5 px-3">Qty</th>
+                <th className="text-right font-semibold text-slate-700 py-1.5 px-3">Rate</th>
+                <th className="text-right font-semibold text-slate-700 py-1.5 px-3">Asset Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td className="py-1 font-bold text-slate-900" colSpan={4}>Ingredients</td></tr>
+              {ingredientRows.map((i: any) => (
+                <tr key={i.id}>
+                  <td className="py-1 pl-6 text-slate-800">{i.name}</td>
+                  <td className="py-1 px-3 text-right tabular-nums text-slate-800">
+                    {Number(i.stockQuantity) || 0}{i.unit ? ` ${i.unit}` : ''}
+                  </td>
+                  <td className="py-1 px-3 text-right tabular-nums text-slate-800">
+                    {formatQboAmount(Number(i.costPrice) || 0)}
+                  </td>
+                  <td className="py-1 px-3 text-right tabular-nums text-slate-800">
+                    {formatQboAmount(ingredientValue(i))}
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {ingredientRows.map((i: any) => (
+              ))}
+              {ingredientRows.length === 0 && (
+                <tr><td className="py-1 pl-6 text-slate-400" colSpan={4}>
+                  No ingredients yet. Add them in Recipes → Ingredients &amp; Purchases.
+                </td></tr>
+              )}
+              <tr className="border-t border-slate-400">
+                <td className="py-1 font-bold text-slate-900" colSpan={3}>Total Ingredients</td>
+                <td className="py-1 px-3 text-right tabular-nums font-bold text-slate-900">
+                  {formatQboAmount(bs.inventoryIngredients)}
+                </td>
+              </tr>
+              <tr><td className="py-1 pt-3 font-bold text-slate-900" colSpan={4}>Ready-made Products</td></tr>
+              {readyMadeRows.map((i: any) => {
+                const s = purchasedStock(i);
+                return (
                   <tr key={i.id}>
-                    <td className="py-3 px-3 text-sm font-bold text-slate-900">{i.name}</td>
-                    <td className="py-3 px-3 text-sm text-slate-600">{Number(i.stockQuantity) || 0} {i.unit || ''}</td>
-                    <td className="py-3 px-3 text-sm text-slate-600">{formatCurrency(Number(i.costPrice) || 0)} / {i.unit || 'unit'}</td>
-                    <td className="py-3 px-3 text-sm font-bold text-slate-900">{formatCurrency(ingredientValue(i))}</td>
+                    <td className="py-1 pl-6 text-slate-800">{i.name}
+                      {!s.initialized && (
+                        <span className="no-print ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-700">
+                          Opening stock not set
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-1 px-3 text-right tabular-nums text-slate-800">
+                      {s.qty} {i.unit || 'piece'}
+                    </td>
+                    <td className="py-1 px-3 text-right tabular-nums text-slate-800">
+                      {formatQboAmount(s.wac)}
+                    </td>
+                    <td className="py-1 px-3 text-right tabular-nums text-slate-800">
+                      {formatQboAmount(purchasedValue(i))}
+                    </td>
                   </tr>
-                ))}
-                {ingredientRows.length === 0 && (
-                  <tr><td colSpan={4} className="py-10 text-center text-slate-400 font-semibold">
-                    No ingredients yet. Add them in Recipes → Ingredients &amp; Purchases.
-                  </td></tr>
-                )}
-              </tbody>
-              <tfoot>
-                <tr className="bg-slate-50">
-                  <td className="py-3 px-3 font-extrabold text-slate-900" colSpan={3}>Subtotal — Ingredients</td>
-                  <td className="py-3 px-3 font-black text-slate-900">{formatCurrency(bs.inventoryIngredients)}</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-          <h4 className="text-sm font-extrabold text-slate-900 uppercase tracking-wider mt-8 mb-3">
-            Ready-made Products — purchased items at weighted average cost
-          </h4>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[560px]">
-              <thead>
-                <tr className="text-slate-400 text-[10px] uppercase tracking-widest border-b border-slate-100">
-                  {['Product', 'Qty In Hand', 'Weighted Avg Cost', 'Value'].map(h => (
-                    <th key={h} className="py-3 px-3 font-bold">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {readyMadeRows.map((i: any) => {
-                  const s = purchasedStock(i);
-                  return (
-                    <tr key={i.id}>
-                      <td className="py-3 px-3 text-sm font-bold text-slate-900">{i.name}
-                        {!s.initialized && <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-700">Opening stock not set</span>}
-                      </td>
-                      <td className="py-3 px-3 text-sm text-slate-600">{s.qty} {i.unit || 'piece'}</td>
-                      <td className="py-3 px-3 text-sm text-slate-600">{formatCurrency(s.wac)} / {i.unit || 'piece'}</td>
-                      <td className="py-3 px-3 text-sm font-bold text-slate-900">{formatCurrency(purchasedValue(i))}</td>
-                    </tr>
-                  );
-                })}
-                {readyMadeRows.length === 0 && (
-                  <tr><td colSpan={4} className="py-10 text-center text-slate-400 font-semibold">
-                    No ready-made products. Naan/Roti appear here once the menu is loaded.
-                  </td></tr>
-                )}
-              </tbody>
-              <tfoot>
-                <tr className="bg-slate-50">
-                  <td className="py-3 px-3 font-extrabold text-slate-900" colSpan={3}>Subtotal — Ready-made Products</td>
-                  <td className="py-3 px-3 font-black text-slate-900">{formatCurrency(bs.inventoryReadyMade)}</td>
-                </tr>
-                <tr className="bg-violet-50/60">
-                  <td className="py-3 px-3 font-extrabold text-slate-900" colSpan={3}>Total Inventory (Balance Sheet)</td>
-                  <td className="py-3 px-3 font-black text-violet-700">{formatCurrency(bs.inventory)}</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        </Section>
+                );
+              })}
+              {readyMadeRows.length === 0 && (
+                <tr><td className="py-1 pl-6 text-slate-400" colSpan={4}>
+                  No ready-made products. Naan/Roti appear here once the menu is loaded.
+                </td></tr>
+              )}
+              <tr className="border-t border-slate-400">
+                <td className="py-1 font-bold text-slate-900" colSpan={3}>Total Ready-made Products</td>
+                <td className="py-1 px-3 text-right tabular-nums font-bold text-slate-900">
+                  {formatQboAmount(bs.inventoryReadyMade)}
+                </td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-slate-400" style={{ borderBottom: '3px double #334155' }}>
+                <td className="py-1 font-bold text-slate-900" colSpan={3}>TOTAL</td>
+                <td className="py-1 px-3 text-right tabular-nums font-bold text-slate-900">
+                  {formatQboAmount(bs.inventory)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>,
+        'Rate is the weighted average cost. Total ties to Balance Sheet inventory.',
       )}
     </div>
   );

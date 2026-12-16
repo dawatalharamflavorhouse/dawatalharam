@@ -61,3 +61,23 @@
 ::-webkit-scrollbar-thumb {
   @apply bg-slate-300 rounded-full hover:bg-slate-400 transition-colors;
 }
+/* QBO report printing: clean white report page only — no sidebar,
+   toolbar, tabs or colours. */
+@media print {
+  @page { margin: 14mm; }
+  body { background: #fff !important; }
+  body * { visibility: hidden; }
+  .qbo-print, .qbo-print * { visibility: visible; }
+  .qbo-print {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .qbo-print .no-print, .no-print { display: none !important; }
+  .qbo-collapse svg { display: none !important; }
+}
