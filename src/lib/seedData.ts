@@ -121,6 +121,7 @@ export const seedSampleData = async (shopId: string) => {
   await supabase.from('settings').upsert({
     id: shopId,
     shopName: 'Dawat Al-Haram – Flavour House',
+    shopLogo: '/icon.svg',
     shopAddress: '123 Main Street, City',
     shopPhone: '0300-1234567',
     shopEmail: '',

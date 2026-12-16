@@ -166,11 +166,11 @@ const Sidebar: React.FC = () => {
           <div className="w-full flex items-center justify-between mb-6">
             {!collapsed && (
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 flex items-center justify-center bg-violet-600 rounded-lg shadow-lg shadow-violet-600/20 overflow-hidden">
+                <div className="w-8 h-8 flex items-center justify-center bg-black rounded-lg shadow-lg shadow-black/20 overflow-hidden shrink-0">
                   {shopLogo ? (
                     <img src={shopLogo} alt="Logo" className="w-full h-full object-contain" />
                   ) : (
-                    <img src="/icon.png" alt="Dawat Al-Haram – Flavour House" className="w-full h-full object-contain" />
+                    <img src="/icon.svg" alt="Dawat Al-Haram – Flavour House" className="w-full h-full object-cover" />
                   )}
                 </div>
                 <span className="text-lg font-bold text-slate-900 tracking-tight">{shopName}</span>
@@ -186,12 +186,12 @@ const Sidebar: React.FC = () => {
 
           {!collapsed && (
             <div className="w-full flex flex-col items-center text-center mb-6">
-              <div className="w-16 h-16 rounded-full bg-gradient-to-br from-violet-500 to-fuchsia-500 p-0.5 mb-3 shadow-lg shadow-violet-500/20 overflow-hidden">
-                <div className="w-full h-full rounded-full bg-white flex items-center justify-center font-bold text-violet-600 text-xl overflow-hidden">
+              <div className="w-16 h-16 rounded-full bg-gradient-to-br from-amber-300 to-yellow-600 p-0.5 mb-3 shadow-lg shadow-amber-500/20 overflow-hidden">
+                <div className="w-full h-full rounded-full bg-black flex items-center justify-center overflow-hidden">
                   {shopLogo ? (
                     <img src={shopLogo} alt="Logo" className="w-full h-full object-contain" />
                   ) : (
-                    <img src="/icon.png" alt="Dawat Al-Haram – Flavour House" className="w-full h-full object-contain" />
+                    <img src="/icon.svg" alt="Dawat Al-Haram – Flavour House" className="w-full h-full object-cover" />
                   )}
                 </div>
               </div>

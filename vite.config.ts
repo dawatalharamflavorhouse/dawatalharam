@@ -34,30 +34,30 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       VitePWA({
         registerType: 'prompt',
-        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'mask-icon.svg', 'icon.png'],
+        includeAssets: ['icon.svg', 'logo.svg'],
         manifest: {
           name: 'Dawat Al-Haram – Flavour House',
           short_name: 'Dawat Al-Haram',
           description: 'Dawat Al-Haram – Flavour House Restaurant POS',
-          theme_color: '#8b5cf6',
-          background_color: '#f3f4f9',
+          theme_color: '#000000',
+          background_color: '#000000',
           display: 'standalone',
           orientation: 'portrait',
           icons: [
             {
-              src: 'icon.png',
+              src: 'icon.svg',
               sizes: '192x192',
-              type: 'image/png'
+              type: 'image/svg+xml'
             },
             {
-              src: 'icon.png',
+              src: 'icon.svg',
               sizes: '512x512',
-              type: 'image/png'
+              type: 'image/svg+xml'
             },
             {
-              src: 'icon.png',
+              src: 'icon.svg',
               sizes: '512x512',
-              type: 'image/png',
+              type: 'image/svg+xml',
               purpose: 'any maskable'
             }
           ]

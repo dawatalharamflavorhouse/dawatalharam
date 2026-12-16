@@ -78,8 +78,8 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
       <div className="w-full max-w-[440px]">
         {/* Logo Section */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-xl bg-white shadow-sm border border-slate-200 mb-6 p-2">
-            <img src="/icon.png" alt="Dawat Al-Haram – Flavour House Logo" className="w-full h-full object-contain" />
+          <div className="inline-flex items-center justify-center w-28 h-28 rounded-2xl bg-black shadow-md border border-amber-500/40 mb-6 overflow-hidden">
+            <img src="/logo.svg" alt="Dawat Al-Haram – Flavour House Logo" className="w-full h-full object-cover" />
           </div>
           <h1 className="text-2xl font-semibold text-slate-900 tracking-tight mb-2">
             {view === 'login' && 'Sign in to Dawat Al-Haram – Flavour House'}
