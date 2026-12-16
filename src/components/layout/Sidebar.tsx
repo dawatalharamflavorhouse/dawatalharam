@@ -173,7 +173,7 @@ const Sidebar: React.FC = () => {
                     <img src="/icon.svg" alt="Dawat Al-Haram – Flavour House" className="w-full h-full object-cover" />
                   )}
                 </div>
-                <span className="text-lg font-bold text-slate-900 tracking-tight">{shopName}</span>
+                <span className="text-base font-bold text-slate-900 tracking-tight leading-tight">{shopName}</span>
               </div>
             )}
             <button
