@@ -9,8 +9,7 @@ import {
   Banknote,
   RefreshCw,
   X,
-  Droplet,
-  Droplets,
+  UtensilsCrossed,
   Package,
   Receipt,
   Check,
@@ -24,12 +23,14 @@ import { supabase } from '../lib/supabase';
 import { db } from '../lib/db';
 import toast from 'react-hot-toast';
 import { useAuth } from '../contexts/AuthContext';
-import { applyRefillToBottles, compareClosedBottles, computeBottleStatusCounts, getAvailableMl, orderBottlesForRefill, parseBottleSizeMl, type BottleDoc } from '../lib/bottles';
+import { applyRefillToBottles, compareClosedBottles, getAvailableMl, orderBottlesForRefill, parseBottleSizeMl, type BottleDoc } from '../lib/bottles';
 import { buildActorMeta } from '../lib/actor';
 import CustomerModal from '../components/customers/CustomerModal';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { reverseSaleImpact } from '../lib/salesReversal';
-import { REFILL_STEP_ML, isValidRefillMl, snapRefillMl, roundRupees } from '../lib/quantities';
+import { isValidRefillMl, roundRupees } from '../lib/quantities';
+import { MENU_CATEGORIES, MENU_DISHES, dishSizeOptions, kgPrice, formatKg, type MenuCategory, type MenuDish } from '../lib/menuData';
+import { loadRestaurantMenu } from '../lib/seedData';
 import { fetchLiveStock, refreshLocalProducts, refreshLocalBottles, refreshAfterSaleReversal } from '../lib/liveStock';
 import { CLIENT_BUILD, getDeviceId } from '../lib/clientInfo';
 import Dexie from 'dexie';
@@ -128,31 +129,63 @@ const NewSale: React.FC = () => {
   }, [cart, isEditing]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [showSuccessOverlay, setShowSuccessOverlay] = useState(false);
-  const [showRefillModal, setShowRefillModal] = useState<{ product: any } | null>(null);
-  const [refillAmount, setRefillAmount] = useState<number>(3.0);
-  const [refillText, setRefillText] = useState<string>('3');
-  const [customRefillPrice, setCustomRefillPrice] = useState<number | ''>('');
-  const [refillModalBottles, setRefillModalBottles] = useState<BottleDoc[] | null>(null);
-  const REFILL_PRICE_PER_ML = 100;
+  // Restaurant menu picker: category -> flavour -> size/qty.
+  const [selectedCategory, setSelectedCategory] = useState<MenuCategory>('Chicken Handi');
+  const [dishModal, setDishModal] = useState<MenuDish | null>(null);
+  const [selectedSize, setSelectedSize] = useState<string>('Half');
+  const [customKgText, setCustomKgText] = useState<string>('');
+  const [dishCount, setDishCount] = useState<number>(1);
+  const [loadingMenu, setLoadingMenu] = useState(false);
   const actorMeta = useMemo(() => buildActorMeta({ currentUser, userRole }), [currentUser, userRole]);
 
-  // Show all products initially or filter by search, with out-of-stock sorted to bottom
-  const displayProducts = useMemo(() => {
-    let filtered = products;
-    if (searchTerm) {
-      filtered = products.filter(p =>
-        p.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        p.category?.toLowerCase().includes(searchTerm.toLowerCase())
+  // Menu dishes matched to their DB product rows (by exact name). A dish with
+  // no product row yet cannot be billed until the menu is loaded once.
+  const productByName = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const product of products) {
+      if (product?.name && !map.has(product.name)) map.set(product.name, product);
+    }
+    return map;
+  }, [products]);
+
+  const missingDishCount = useMemo(
+    () => MENU_DISHES.filter(dish => !productByName.has(dish.name)).length,
+    [productByName]
+  );
+
+  // Searching looks across the whole menu; otherwise the selected category's
+  // flavours are shown.
+  const displayDishes = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    if (term) {
+      return MENU_DISHES.filter(dish =>
+        dish.name.toLowerCase().includes(term) ||
+        dish.category.toLowerCase().includes(term)
       );
     }
-    // Sort: in-stock first (by name), then out-of-stock (by name)
-    return [...filtered].sort((a, b) => {
-      const aInStock = (a.stockQuantity || 0) > 0 ? 0 : 1;
-      const bInStock = (b.stockQuantity || 0) > 0 ? 0 : 1;
-      if (aInStock !== bInStock) return aInStock - bInStock;
-      return (a.name || '').localeCompare(b.name || '');
-    });
-  }, [products, searchTerm]);
+    return MENU_DISHES.filter(dish => dish.category === selectedCategory);
+  }, [searchTerm, selectedCategory]);
+
+  const handleLoadMenu = async () => {
+    if (!shopId || loadingMenu) return;
+    setLoadingMenu(true);
+    try {
+      const { added } = await loadRestaurantMenu(shopId);
+      refetchProducts();
+      toast.success(added > 0 ? `Restaurant menu loaded: ${added} dish(es) added.` : 'Restaurant menu is already loaded.');
+    } catch (error: any) {
+      toast.error(error?.message || 'Could not load the restaurant menu. Check your connection and try again.', { duration: 7000 });
+    } finally {
+      setLoadingMenu(false);
+    }
+  };
+
+  const openDishModal = (dish: MenuDish) => {
+    setDishModal(dish);
+    setSelectedSize(dish.sizeType === 'piece' ? 'Regular' : 'Half');
+    setCustomKgText('');
+    setDishCount(1);
+  };
 
   /**
    * Calculates the total amount already reserved in the cart for a specific product.
@@ -184,70 +217,48 @@ const NewSale: React.FC = () => {
     }, 0);
   };
 
-  const addToCart = (product: any, type: 'regular' | 'refill' | 'full_bottle', amount?: number, customPrice?: number) => {
-    if (product.stockQuantity <= 0) {
-      toast.error('Product is out of stock');
+  const addDishToCart = (dish: MenuDish, sizeLabel: string, unitPrice: number, count: number) => {
+    const product = productByName.get(dish.name);
+    if (!product) {
+      toast.error('Load the restaurant menu first, then add dishes to the bill.', { duration: 6000 });
       return;
     }
-
-    if (customPrice !== undefined && !isValidLinePrice(customPrice)) {
+    if (!isValidLinePrice(unitPrice)) {
       toast.error('The price must be a whole number of rupees above 0.');
       return;
     }
-
-    if (type === 'refill' && !isValidRefillMl(amount ?? 0)) {
-      toast.error(`Refills are sold in ${REFILL_STEP_ML} ml steps (0.5, 1, 1.5, 2 ...).`);
+    if (!Number.isInteger(count) || count <= 0) {
+      toast.error('Quantity must be a whole number above 0.');
+      return;
+    }
+    const availableStock = Number(product.stockQuantity) || 0;
+    const reservedAmount = getCartReservedAmount(product.id, product);
+    if (reservedAmount + count > availableStock) {
+      toast.error(`Not enough stock for ${dish.name}. Only ${Math.max(0, availableStock - reservedAmount)} left.`);
       return;
     }
 
-    const isELiquid = product.category === 'e-liquid';
-    const availableStock = Number(product.stockQuantity) || 0;
-    const bottleSizeMl = parseBottleSizeMl(product.bottleSize, 30);
-
-    // --- Cart-wide stock validation (covers ALL sale types including refills) ---
-    const reservedAmount = getCartReservedAmount(product.id, product);
-
-    if (isELiquid) {
-      // E-Liquid: validate in ML
-      const requestedMl = type === 'full_bottle' ? bottleSizeMl : (type === 'refill' ? (amount || 0) : 1);
-      if (reservedAmount + requestedMl > availableStock) {
-        const remainingMl = Math.max(0, availableStock - reservedAmount);
-        toast.error(`Not enough stock. You already have ${reservedAmount}ml in the cart. Only ${remainingMl}ml remaining.`);
-        return;
-      }
-    } else {
-      // Standard: validate in units
-      if (reservedAmount + 1 > availableStock) {
-        toast.error(`Not enough stock. Only ${availableStock} unit(s) available.`);
-        return;
-      }
-    }
-
+    const lineName = sizeLabel === 'Regular' ? dish.name : `${dish.name} — ${sizeLabel}`;
     const existingItemIndex = cart.findIndex(item =>
-      item.productId === product.id && item.saleType === type && item.refillAmount === amount
+      item.productId === product.id && item.productName === lineName &&
+      item.unitPrice === unitPrice && item.saleType === 'regular'
     );
-
     if (existingItemIndex > -1) {
       const newCart = [...cart];
-      newCart[existingItemIndex].quantity += 1;
+      newCart[existingItemIndex] = { ...newCart[existingItemIndex], quantity: newCart[existingItemIndex].quantity + count };
       setCart(newCart);
     } else {
-      const refillMl = amount ?? 1;
       setCart([...cart, {
         productId: product.id,
-        productName: product.name,
-        category: product.category,
-        // Refill pricing: use product.pricePerMl if available, otherwise fallback to REFILL_PRICE_PER_ML
-        unitPrice: customPrice !== undefined
-          ? roundRupees(customPrice)
-          : (type === 'refill' ? roundRupees(refillMl * (Number(product.pricePerMl) || REFILL_PRICE_PER_ML)) : roundRupees(Number(product.sellingPrice) || 0)),
-        quantity: 1,
-        saleType: type,
-        refillAmount: type === 'refill' ? refillMl : undefined,
-        bottleSize: bottleSizeMl
+        productName: lineName,
+        category: dish.category,
+        unitPrice,
+        quantity: count,
+        saleType: 'regular',
       }]);
     }
-    toast.success(`${product.name} added`);
+    toast.success(`${lineName} added`);
+    setDishModal(null);
   };
 
   const removeFromCart = (index: number) => {
@@ -769,9 +780,6 @@ const NewSale: React.FC = () => {
 
   if (productsLoading || customersLoading) return <LoadingSpinner />;
 
-  // The refill amount the modal will actually add (typed text snapped to 0.5 ml).
-  const refillPreviewMl = snapRefillMl(parseFloat(refillText));
-
   return (
     <div className="flex flex-col xl:grid xl:grid-cols-[1fr_380px] gap-6 w-full h-auto xl:h-[calc(100vh-112px)] xl:min-h-[700px] animate-in fade-in duration-500 pb-2">
       {showSuccessOverlay && (
@@ -795,7 +803,7 @@ const NewSale: React.FC = () => {
             {isEditing ? 'Edit Bill' : 'Billing'}
           </h1>
           <p className="text-slate-400 mt-1 text-base">
-            {isEditing ? `Modifying Sale #${editSale.id.slice(-6).toUpperCase()}` : 'Select products to generate a new bill.'}
+            {isEditing ? `Modifying Sale #${editSale.id.slice(-6).toUpperCase()}` : 'Select a category, then a flavour, then size and quantity.'}
           </p>
         </div>
 
@@ -804,134 +812,111 @@ const NewSale: React.FC = () => {
           <Search className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-400" size={24} />
           <input
             type="text"
-            placeholder="Search by name or category..."
+            placeholder="Search dish or category..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full pl-14 pr-6 py-4 bg-white border border-slate-200 rounded-2xl text-slate-900 text-lg placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-violet-500/10 focus:border-violet-300 transition-all shadow-sm h-16"
           />
         </div>
 
-        {/* Product Cards Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 xl:overflow-y-auto pb-6 xl:pr-2 xl:-mr-2 style-scrollbar">
-          {displayProducts.map((product) => {
-            const isOutOfStock = product.stockQuantity <= 0;
-            const isELiquid = product.category === 'e-liquid';
+        {/* One-time menu load: dishes need a product row before they can be billed */}
+        {missingDishCount > 0 && (
+          <div className="shrink-0 flex flex-col sm:flex-row sm:items-center gap-3 bg-amber-50 border border-amber-200 rounded-2xl p-4">
+            <p className="flex-1 text-sm font-semibold text-amber-800">
+              {missingDishCount} of 40 menu dishes are not loaded in this shop yet. Load the restaurant menu once to start billing them. Nothing already in the shop is deleted.
+            </p>
+            <button
+              type="button"
+              onClick={handleLoadMenu}
+              disabled={loadingMenu || !shopId}
+              className="shrink-0 px-5 py-3 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {loadingMenu ? 'Loading menu...' : 'Load restaurant menu'}
+            </button>
+          </div>
+        )}
 
+        {/* Category tiles */}
+        {!searchTerm.trim() && (
+          <div className="shrink-0 grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {MENU_CATEGORIES.map((category) => {
+              const count = MENU_DISHES.filter(d => d.category === category).length;
+              const isActive = selectedCategory === category;
+              return (
+                <button
+                  key={category}
+                  type="button"
+                  onClick={() => setSelectedCategory(category)}
+                  className={cn(
+                    "rounded-2xl border-2 px-3 py-3.5 text-left transition-all active:scale-[0.98]",
+                    isActive
+                      ? "bg-violet-600 border-violet-600 text-white shadow-lg shadow-violet-600/25"
+                      : "bg-white border-slate-200 text-slate-700 hover:border-violet-300 hover:bg-violet-50"
+                  )}
+                >
+                  <span className="block text-sm font-extrabold leading-tight">{category}</span>
+                  <span className={cn("block text-xs font-semibold mt-1", isActive ? "text-violet-100" : "text-slate-400")}>
+                    {count} flavours
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Flavour cards for the selected category (or search results) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 xl:overflow-y-auto pb-6 xl:pr-2 xl:-mr-2 style-scrollbar">
+          {displayDishes.map((dish) => {
+            const product = productByName.get(dish.name);
+            const isLoaded = !!product;
+            const priceHint = dish.sizeType === 'piece'
+              ? formatCurrency(dish.price ?? 0)
+              : `Half ${formatCurrency(dish.halfPrice ?? 0)} · Full ${formatCurrency(dish.fullPrice ?? 0)}`;
             return (
-              <div
-                key={product.id}
+              <button
+                key={`${dish.category}-${dish.name}`}
+                type="button"
+                onClick={() => openDishModal(dish)}
                 className={cn(
-                  "bg-white border rounded-[24px] p-6 transition-all hover:shadow-lg group relative flex flex-col",
-                  isOutOfStock
-                    ? "border-slate-200 opacity-60"
-                    : "border-slate-200 hover:border-violet-300"
+                  "bg-white border rounded-[24px] p-6 transition-all text-left flex flex-col",
+                  isLoaded
+                    ? "border-slate-200 hover:border-violet-300 hover:shadow-lg active:scale-[0.99]"
+                    : "border-slate-200 opacity-70 hover:border-amber-300"
                 )}
               >
-                {/* Stock Badge */}
                 <div className="flex items-start justify-between mb-4">
-                  <div className={cn(
-                    "w-12 h-12 rounded-2xl flex items-center justify-center shadow-sm",
-                    isOutOfStock ? "bg-slate-100 text-slate-400" :
-                      product.category === 'device' ? "bg-blue-100 text-blue-600" :
-                        product.category === 'coil' ? "bg-emerald-100 text-emerald-600" :
-                          "bg-violet-100 text-violet-600"
-                  )}>
-                    {isELiquid ? <Droplet size={24} /> : <Package size={24} />}
+                  <div className="w-12 h-12 rounded-2xl flex items-center justify-center shadow-sm bg-amber-50 text-amber-600">
+                    <UtensilsCrossed size={24} />
                   </div>
                   <span className={cn(
                     "px-3 py-1.5 rounded-full text-xs font-bold tracking-wider",
-                    isOutOfStock ? "bg-slate-100 text-slate-500" : "bg-emerald-50 text-emerald-600"
+                    isLoaded ? "bg-emerald-50 text-emerald-600" : "bg-amber-50 text-amber-700"
                   )}>
-                    {isELiquid
-                      ? (() => {
-                        const bSize = parseBottleSizeMl(product.bottleSize, 30);
-                        const bottles = Math.floor((product.stockQuantity || 0) / bSize);
-                        const ml = Math.round((product.stockQuantity || 0) % bSize);
-                        return `${bottles} bottle ${ml}ml left`;
-                      })()
-                      : `${product.stockQuantity} Left`}
+                    {isLoaded ? dish.category : 'Not loaded'}
                   </span>
                 </div>
-
                 <div className="flex-1">
-                  {/* Product Details */}
-                  <h3 className="text-xl font-bold text-slate-900 mb-1 line-clamp-2 leading-tight">{product.name}</h3>
-                  <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-4">{product.category}</p>
-                </div>
-
-                {/* Price & Action */}
-                <div className="flex items-end justify-between mt-auto">
-                  <p className={cn(
-                    "text-2xl font-extrabold tracking-tight",
-                    isOutOfStock ? "text-slate-400" : "text-violet-600"
-                  )}>
-                    {formatCurrency(product.sellingPrice)}
+                  <h3 className="text-xl font-bold text-slate-900 mb-1 leading-tight">{dish.name}</h3>
+                  <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-4">
+                    {dish.sizeType === 'kg' ? 'Half / Full / kg' : dish.sizeType === 'portion' ? 'Half / Full' : 'Per piece'}
                   </p>
-
-                  {isELiquid ? (
-                    <div className="flex gap-2">
-                      <button
-                        onClick={async () => {
-                          setRefillModalBottles(null);
-                          setRefillAmount(3);
-                          setRefillText('3');
-                          setCustomRefillPrice('');
-                          setShowRefillModal({ product });
-                          try {
-                            if (!shopId) return;
-                            const bottlesData = (await db.bottles.where('productId').equals(product.id).toArray()).filter(b => b.shopId === shopId);
-                            const bottles: BottleDoc[] = (bottlesData || []).map(d => {
-                              return {
-                                id: d.id,
-                                bottleSize: Number(d.bottleSize) || parseBottleSizeMl(product.bottleSize, 30),
-                                remainingMl: Number(d.remainingMl) || 0,
-                                status: d.status as any,
-                                createdAt: d.createdAt,
-                                openedDate: d.openedDate,
-                                updatedAt: d.updatedAt
-                              };
-                            });
-                            setRefillModalBottles(bottles);
-                          } catch {
-                            setRefillModalBottles(null);
-                          }
-                        }}
-                        disabled={isOutOfStock}
-                        className="w-12 h-12 flex items-center justify-center bg-violet-50 text-violet-600 hover:bg-violet-600 hover:text-white rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md active:scale-95"
-                        title="Refill"
-                      >
-                        <Droplets size={22} />
-                      </button>
-                      <button
-                        onClick={() => addToCart(product, 'full_bottle')}
-                        disabled={isOutOfStock}
-                        className="w-12 h-12 flex items-center justify-center bg-slate-50 text-slate-600 hover:bg-violet-600 hover:text-white rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md active:scale-95"
-                        title="Full Bottle"
-                      >
-                        <Plus size={22} />
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => addToCart(product, 'regular')}
-                      disabled={isOutOfStock}
-                      className="w-12 h-12 flex items-center justify-center bg-slate-50 text-slate-600 hover:bg-violet-600 hover:text-white hover:shadow-md rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
-                      title="Add to cart"
-                    >
-                      <Plus size={22} />
-                    </button>
-                  )}
                 </div>
-              </div>
+                <div className="flex items-end justify-between mt-auto gap-2">
+                  <p className="text-base font-extrabold tracking-tight text-violet-600">{priceHint}</p>
+                  <span className="w-12 h-12 shrink-0 flex items-center justify-center bg-slate-50 text-slate-600 rounded-xl">
+                    <Plus size={22} />
+                  </span>
+                </div>
+              </button>
             );
           })}
 
-          {displayProducts.length === 0 && (
+          {displayDishes.length === 0 && (
             <div className="col-span-full py-24 text-center text-slate-400 flex flex-col items-center">
               <div className="w-24 h-24 bg-white rounded-full flex items-center justify-center mb-6 border border-slate-100 shadow-sm">
                 <Package size={40} className="text-slate-300" />
               </div>
-              <p className="text-xl font-bold text-slate-500">No products found</p>
+              <p className="text-xl font-bold text-slate-500">No dishes found</p>
               <p className="text-slate-400 mt-2">Try adjusting your search terms.</p>
             </div>
           )}
@@ -962,7 +947,7 @@ const NewSale: React.FC = () => {
                 <div className="min-w-0">
                   <p className="text-base font-bold text-slate-900 leading-tight block">{item.productName}</p>
                   <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">
-                    {item.saleType.replace('_', ' ')} {item.refillAmount ? `Ã¢â‚¬Â¢ ${item.refillAmount}ml` : ''}
+                    {item.category}{item.saleType === 'refill' && item.refillAmount ? ` · refill ${item.refillAmount}ml` : ''}
                   </p>
                 </div>
 
@@ -1011,7 +996,7 @@ const NewSale: React.FC = () => {
                 <ShoppingCart size={40} className="text-slate-300" />
               </div>
               <p className="text-lg font-bold text-slate-600">Your cart is empty.</p>
-              <p className="text-base text-slate-400 mt-2 text-center max-w-[200px]">Select products to start building an order.</p>
+              <p className="text-base text-slate-400 mt-2 text-center max-w-[200px]">Select a category and flavour to start building an order.</p>
             </div>
           )}
         </div>
@@ -1226,175 +1211,158 @@ const NewSale: React.FC = () => {
         </div>
       </div>
 
-      {/* Refill Modal */}
-      {showRefillModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-[32px] w-full max-w-md shadow-2xl animate-in zoom-in duration-300 overflow-hidden border border-slate-200">
-            <div className="p-6 border-b border-slate-100 flex items-center justify-between">
-              <h2 className="text-2xl font-bold text-slate-900 tracking-tight">E-Liquid Refill</h2>
-              <button onClick={() => setShowRefillModal(null)} className="p-2 hover:bg-slate-50 rounded-xl text-slate-400 transition-colors focus:ring-2 focus:ring-violet-500/20 outline-none"><X size={24} /></button>
-            </div>
-            <div className="p-8 space-y-8">
-              <div className="text-center">
-                <h3 className="text-2xl font-bold text-slate-900 mb-3">{showRefillModal.product.name}</h3>
-                <div className="inline-flex items-center gap-2 px-5 py-2.5 bg-violet-50 rounded-full text-violet-600 font-bold text-sm uppercase tracking-widest shadow-sm">
-                  <Droplets size={18} />
-                  {showRefillModal.product.stockQuantity}ml Available
+      {/* Dish size / quantity modal */}
+      {dishModal && (() => {
+        const dish = dishModal;
+        const product = productByName.get(dish.name);
+        const options = dishSizeOptions(dish);
+        const customKg = parseFloat(customKgText);
+        const isCustomKg = dish.sizeType === 'kg' && selectedSize === 'Custom';
+        const customKgValid = Number.isFinite(customKg) && customKg > 0 && customKg <= 50;
+        const sizeLabel = isCustomKg
+          ? (customKgValid ? formatKg(customKg) : 'Custom')
+          : selectedSize;
+        const unitPrice = isCustomKg
+          ? (customKgValid ? kgPrice(dish, customKg) : 0)
+          : (options.find(o => o.label === selectedSize)?.price ?? 0);
+        const lineTotal = unitPrice * dishCount;
+        const canAdd = !!product && unitPrice > 0 && dishCount > 0 && (!isCustomKg || customKgValid);
+        return (
+          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-[32px] w-full max-w-md shadow-2xl animate-in zoom-in duration-300 overflow-hidden border border-slate-200 max-h-[92vh] overflow-y-auto">
+              <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                  <h2 className="text-2xl font-bold text-slate-900 tracking-tight leading-tight">{dish.name}</h2>
+                  <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">{dish.category}</p>
                 </div>
-                {refillModalBottles && (
-                  <div className="mt-4 grid grid-cols-4 gap-2">
-                    {(() => {
-                      const counts = computeBottleStatusCounts(refillModalBottles);
-                      return (
-                        <>
-                          <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-3">
-                            <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-600">Closed</p>
-                            <p className="text-xl font-black text-emerald-700">{counts.closed}</p>
-                          </div>
-                          <div className="bg-amber-50 border border-amber-100 rounded-xl p-3">
-                            <p className="text-[10px] font-bold uppercase tracking-widest text-amber-600">Opened</p>
-                            <p className="text-xl font-black text-amber-700">{counts.opened}</p>
-                          </div>
-                          <div className="bg-rose-50 border border-rose-100 rounded-xl p-3">
-                            <p className="text-[10px] font-bold uppercase tracking-widest text-rose-600">Empty</p>
-                            <p className="text-xl font-black text-rose-700">{counts.empty}</p>
-                          </div>
-                          <div className="bg-sky-50 border border-sky-100 rounded-xl p-3">
-                            <p className="text-[10px] font-bold uppercase tracking-widest text-sky-600">Sold</p>
-                            <p className="text-xl font-black text-sky-700">{counts.sold}</p>
-                          </div>
-                        </>
-                      );
-                    })()}
+                <button onClick={() => setDishModal(null)} className="p-2 hover:bg-slate-50 rounded-xl text-slate-400 transition-colors focus:ring-2 focus:ring-violet-500/20 outline-none shrink-0"><X size={24} /></button>
+              </div>
+              <div className="p-6 space-y-6">
+                {dish.sizeType !== 'piece' && (
+                  <div className="space-y-3">
+                    <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">
+                      {dish.sizeType === 'kg' ? 'Size (Full = 1kg)' : 'Size'}
+                    </label>
+                    <div className={cn("grid gap-3", dish.sizeType === 'kg' ? "grid-cols-2" : "grid-cols-2")}>
+                      {options.map((option) => (
+                        <button
+                          key={option.label}
+                          type="button"
+                          onClick={() => setSelectedSize(option.label)}
+                          className={cn(
+                            "py-4 px-3 rounded-[20px] border-2 transition-all focus:outline-none focus:border-violet-400",
+                            selectedSize === option.label
+                              ? "bg-violet-600 border-violet-600 text-white shadow-lg shadow-violet-600/30"
+                              : "bg-white border-slate-100 text-slate-600 hover:border-violet-200 hover:bg-violet-50 active:scale-95"
+                          )}
+                        >
+                          <span className="block text-lg font-black">{option.label === 'Full' && dish.sizeType === 'kg' ? 'Full (1kg)' : option.label}</span>
+                          <span className={cn("block text-sm font-bold mt-0.5", selectedSize === option.label ? "text-violet-100" : "text-slate-400")}>
+                            {formatCurrency(option.price)}
+                          </span>
+                        </button>
+                      ))}
+                      {dish.sizeType === 'kg' && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSize('Custom')}
+                          className={cn(
+                            "py-4 px-3 rounded-[20px] border-2 transition-all focus:outline-none focus:border-violet-400 col-span-2",
+                            isCustomKg
+                              ? "bg-violet-600 border-violet-600 text-white shadow-lg shadow-violet-600/30"
+                              : "bg-white border-slate-100 text-slate-600 hover:border-violet-200 hover:bg-violet-50 active:scale-95"
+                          )}
+                        >
+                          <span className="block text-lg font-black">Custom Qty (kg)</span>
+                          <span className={cn("block text-sm font-bold mt-0.5", isCustomKg ? "text-violet-100" : "text-slate-400")}>
+                            {customKgValid ? `${formatKg(customKg)} · ${formatCurrency(kgPrice(dish, customKg))}` : 'e.g. 1.5kg, charged pro-rata'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                    {isCustomKg && (
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min={0.1}
+                          max={50}
+                          step={0.25}
+                          value={customKgText}
+                          autoFocus
+                          aria-label="Custom quantity in kg"
+                          onChange={(e) => setCustomKgText(e.target.value)}
+                          className="flex-1 min-w-0 text-center px-4 py-3 bg-white border border-slate-200 rounded-2xl text-slate-900 font-bold focus:outline-none focus:ring-4 focus:ring-violet-500/10 focus:border-violet-300 transition-all shadow-sm"
+                          placeholder="Enter kg, e.g. 1.5"
+                        />
+                        <span className="text-sm font-bold text-slate-400">kg</span>
+                      </div>
+                    )}
                   </div>
                 )}
-              </div>
 
-              <div className="space-y-4">
-                <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">Refill Amount (ml)</label>
-                <div className="grid grid-cols-3 gap-4">
-                  {[1, 2, 3].map((val) => (
+                <div className="space-y-3">
+                  <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">
+                    {dish.sizeType === 'piece' ? 'Quantity' : 'How many'}
+                  </label>
+                  <div className="flex items-center gap-2">
                     <button
-                      key={val}
                       type="button"
-                      onClick={() => {
-                        setRefillAmount(val);
-                        setRefillText(String(val));
-                        setCustomRefillPrice('');
-                      }}
-                      className={cn(
-                        "py-5 rounded-[20px] border-2 text-xl font-black transition-all focus:outline-none focus:border-violet-400",
-                        refillPreviewMl === val
-                          ? "bg-violet-600 border-violet-600 text-white shadow-lg shadow-violet-600/30 scale-105"
-                          : "bg-white border-slate-100 text-slate-500 hover:border-violet-200 hover:bg-violet-50 active:scale-95"
-                      )}
+                      aria-label="Decrease quantity"
+                      onClick={() => setDishCount(c => Math.max(1, c - 1))}
+                      className="w-12 h-12 shrink-0 flex items-center justify-center bg-slate-50 border border-slate-200 rounded-2xl text-slate-600 hover:bg-violet-50 hover:text-violet-600 transition-all"
                     >
-                      {val}ml
+                      <Minus size={18} />
                     </button>
-                  ))}
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      step={1}
+                      value={dishCount}
+                      aria-label="Quantity"
+                      onChange={(e) => {
+                        const n = parseInt(e.target.value, 10);
+                        setDishCount(Number.isFinite(n) && n > 0 ? Math.min(n, 999) : 1);
+                      }}
+                      className="flex-1 min-w-0 text-center px-4 py-3 bg-white border border-slate-200 rounded-2xl text-slate-900 font-bold focus:outline-none focus:ring-4 focus:ring-violet-500/10 focus:border-violet-300 transition-all shadow-sm"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Increase quantity"
+                      onClick={() => setDishCount(c => Math.min(999, c + 1))}
+                      className="w-12 h-12 shrink-0 flex items-center justify-center bg-slate-50 border border-slate-200 rounded-2xl text-slate-600 hover:bg-violet-50 hover:text-violet-600 transition-all"
+                    >
+                      <Plus size={18} />
+                    </button>
+                  </div>
                 </div>
-                <div className="pt-2 flex items-center gap-2">
-                  <button
-                    type="button"
-                    aria-label="Decrease by 0.5 ml"
-                    onClick={() => {
-                      const next = Math.max(REFILL_STEP_ML, snapRefillMl(parseFloat(refillText)) - REFILL_STEP_ML);
-                      setRefillAmount(next);
-                      setRefillText(String(next));
-                      setCustomRefillPrice('');
-                    }}
-                    className="w-12 h-12 shrink-0 flex items-center justify-center bg-slate-50 border border-slate-200 rounded-2xl text-slate-600 hover:bg-violet-50 hover:text-violet-600 transition-all"
-                  >
-                    <Minus size={18} />
-                  </button>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min={REFILL_STEP_ML}
-                    step={REFILL_STEP_ML}
-                    value={refillText}
-                    aria-label="Refill amount in ml"
-                    onChange={(e) => {
-                      setRefillText(e.target.value);
-                      const typed = parseFloat(e.target.value);
-                      if (isValidRefillMl(typed)) setRefillAmount(typed);
-                      setCustomRefillPrice('');
-                    }}
-                    onBlur={() => {
-                      const typed = parseFloat(refillText);
-                      const snapped = snapRefillMl(typed);
-                      if (typed !== snapped) toast(`Refills are sold in 0.5 ml steps. Set to ${snapped} ml.`, { id: 'refill-step' });
-                      setRefillAmount(snapped);
-                      setRefillText(String(snapped));
-                    }}
-                    className="flex-1 min-w-0 text-center px-4 py-3 bg-white border border-slate-200 rounded-2xl text-slate-900 font-bold focus:outline-none focus:ring-4 focus:ring-violet-500/10 focus:border-violet-300 transition-all shadow-sm"
-                    placeholder="e.g. 2.5"
-                  />
-                  <button
-                    type="button"
-                    aria-label="Increase by 0.5 ml"
-                    onClick={() => {
-                      const next = snapRefillMl(parseFloat(refillText)) + REFILL_STEP_ML;
-                      setRefillAmount(next);
-                      setRefillText(String(next));
-                      setCustomRefillPrice('');
-                    }}
-                    className="w-12 h-12 shrink-0 flex items-center justify-center bg-slate-50 border border-slate-200 rounded-2xl text-slate-600 hover:bg-violet-50 hover:text-violet-600 transition-all"
-                  >
-                    <Plus size={18} />
-                  </button>
-                </div>
-                <p className="text-xs text-slate-400">Refills are sold in 0.5 ml steps: 0.5, 1, 1.5, 2 ...</p>
-              </div>
 
-              <div className="p-5 bg-violet-50/50 rounded-2xl border border-violet-100 flex justify-between items-center">
-                <span className="text-sm font-bold text-slate-500 uppercase tracking-widest">Total Price</span>
-                <div className="flex items-center gap-2">
-                  <span className="text-xl font-bold text-violet-400">Rs</span>
-                  <input
-                    type="number"
-                    min={0}
-                    step={1}
-                    aria-label="Refill price in rupees"
-                    value={customRefillPrice === '' ? roundRupees(refillPreviewMl * (Number(showRefillModal.product.pricePerMl) || REFILL_PRICE_PER_ML)) : customRefillPrice}
-                    onChange={(e) => setCustomRefillPrice(e.target.value === '' ? '' : parseFloat(e.target.value))}
-                    onBlur={() => { if (customRefillPrice !== '') setCustomRefillPrice(roundRupees(Number(customRefillPrice))); }}
-                    className="w-24 text-right px-3 py-2 bg-white border border-violet-200 rounded-xl text-violet-600 text-2xl font-black focus:outline-none focus:ring-2 focus:ring-violet-500/20 transition-all"
-                  />
+                <div className="p-5 bg-violet-50/50 rounded-2xl border border-violet-100 flex justify-between items-center">
+                  <span className="text-sm font-bold text-slate-500 uppercase tracking-widest">
+                    {sizeLabel === 'Regular' ? dish.name : `${dish.name} — ${sizeLabel}`} × {dishCount}
+                  </span>
+                  <span className="text-2xl font-black text-violet-600">{formatCurrency(lineTotal)}</span>
                 </div>
-              </div>
 
-              <button
-                onClick={() => {
-                  // Read the typed text directly: a click can arrive before the blur snap re-renders.
-                  const typed = parseFloat(refillText);
-                  const ml = snapRefillMl(typed);
-                  if (!isValidRefillMl(typed)) {
-                    // Show the corrected amount and price first; the next tap adds it.
-                    setRefillAmount(ml);
-                    setRefillText(String(ml));
-                    setCustomRefillPrice('');
-                    toast(`Refills are sold in 0.5 ml steps. Changed to ${ml} ml; check the price and tap Add again.`, { id: 'refill-step' });
-                    return;
-                  }
-                  const finalPrice = customRefillPrice === ''
-                    ? roundRupees(ml * (Number(showRefillModal.product.pricePerMl) || REFILL_PRICE_PER_ML))
-                    : roundRupees(Number(customRefillPrice));
-                  if (!isValidLinePrice(finalPrice)) {
-                    toast.error('The refill price must be a whole number of rupees above 0.');
-                    return;
-                  }
-                  addToCart(showRefillModal.product, 'refill', ml, finalPrice);
-                  setShowRefillModal(null);
-                }}
-                className="w-full h-16 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-[20px] shadow-[0_8px_20px_-6px_rgba(139,92,246,0.5)] transition-all active:scale-[0.98] text-lg focus:ring-4 focus:ring-violet-500/30 outline-none"
-              >
-                Add Refill to Cart
-              </button>
+                {!product && (
+                  <p className="text-sm font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-2xl p-4">
+                    This dish is not loaded in the shop yet. Close this and tap “Load restaurant menu” above the categories first.
+                  </p>
+                )}
+
+                <button
+                  onClick={() => addDishToCart(dish, sizeLabel, unitPrice, dishCount)}
+                  disabled={!canAdd}
+                  className="w-full h-16 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-[20px] shadow-[0_8px_20px_-6px_rgba(139,92,246,0.5)] transition-all active:scale-[0.98] text-lg focus:ring-4 focus:ring-violet-500/30 outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Add to Cart · {formatCurrency(lineTotal)}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
       {showAddCustomerModal && (
         <CustomerModal
           onClose={() => setShowAddCustomerModal(false)}
