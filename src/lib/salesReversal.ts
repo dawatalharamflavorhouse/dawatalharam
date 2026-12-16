@@ -17,6 +17,14 @@ interface ReversalSaleItem {
   refillAmount?: number;
   quantity?: number;
   bottleChanges?: ReversalBottleChange[];
+  dishName?: string;
+  ingredientConsumption?: Array<{
+    ingredientId: string;
+    name?: string;
+    unit?: string;
+    qty?: number;
+    shortfall?: number;
+  }>;
 }
 
 export interface ReversalSaleInput {
@@ -86,6 +94,32 @@ export const reverseSaleImpact = async (
         createdAt: new Date().toISOString(),
         createdAtClient: new Date().toISOString()
       });
+    } else if (item.dishName) {
+      // Restaurant dish: the dish row itself was never deducted (cooked to
+      // order); restore the exact ingredient quantities from the sale-time
+      // consumption snapshot. The shortfall part was clamped at zero on
+      // sale, so only the actually-deducted part is restored.
+      const consumption = Array.isArray(item.ingredientConsumption) ? item.ingredientConsumption : [];
+      for (const line of consumption) {
+        const restoreQty = Math.max(0, (Number(line.qty) || 0) - (Number(line.shortfall) || 0));
+        if (!line.ingredientId || restoreQty <= 0) continue;
+        productUpdates.push({ productId: line.ingredientId, addition: restoreQty });
+        inventoryLogs.push({
+          id: crypto.randomUUID(),
+          productId: line.ingredientId,
+          productName: line.name || 'Ingredient',
+          shopId,
+          action: 'return',
+          type: 'return',
+          change: restoreQty,
+          quantityChange: restoreQty,
+          reason: isEdit ? `Sale edited (recipe restored): ${(sale.id ? sale.id.slice(-6).toUpperCase() : '') || sale.id}` : `Sale deleted (recipe restored): ${(sale.id ? sale.id.slice(-6).toUpperCase() : '') || sale.id}`,
+          notes: `Recipe ingredients restored for ${item.productName || item.dishName}`,
+          ...actorMeta,
+          createdAt: new Date().toISOString(),
+          createdAtClient: new Date().toISOString()
+        });
+      }
     } else {
       if (productSnap) {
         productUpdates.push({

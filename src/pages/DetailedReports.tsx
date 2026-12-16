@@ -20,6 +20,7 @@ import { useAuth } from '../contexts/AuthContext';
 import * as XLSX from 'xlsx';
 import { toDisplayDate } from '../lib/dates';
 import { getSalesCogs } from '../lib/finance';
+import { ingredientValue, isIngredient } from '../lib/recipes';
 
 // Reports read exactly the chosen dates, page by page, with no fixed window.
 // saleDate is set on every sale; saleDateClient is Firestore JSON on old rows.
@@ -226,7 +227,7 @@ const DetailedReports: React.FC = () => {
               <div className="glass-card p-6 border-l-4 border-l-orange-500">
                 <p className="text-slate-400 text-[10px] font-bold uppercase tracking-widest mb-1">Cost of Goods Sold</p>
                 <p className="text-2xl font-bold text-orange-600">{formatCurrency(totalCOGS)}</p>
-                <p className="text-slate-400 text-xs mt-1">Product costs</p>
+                <p className="text-slate-400 text-xs mt-1">Recipe ingredient costs at weighted average</p>
               </div>
               <div className="glass-card p-6 border-l-4 border-l-red-500">
                 <p className="text-slate-400 text-[10px] font-bold uppercase tracking-widest mb-1">Operating Expenses</p>
@@ -270,6 +271,50 @@ const DetailedReports: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            {/* Inventory valuation (balance sheet): ingredients at weighted average cost */}
+            {(() => {
+              const ingredientRows = products.filter(isIngredient)
+                .sort((a: any, b: any) => (a.name || '').localeCompare(b.name || ''));
+              const totalValue = ingredientRows.reduce((acc: number, i: any) => acc + ingredientValue(i), 0);
+              return (
+                <div className="glass-card p-8">
+                  <div className="flex flex-wrap items-end justify-between gap-3 mb-6">
+                    <div>
+                      <h3 className="text-lg font-bold text-slate-900">Inventory Valuation (Balance Sheet)</h3>
+                      <p className="text-sm text-slate-500">Ingredient stock at weighted average cost, as of now</p>
+                    </div>
+                    <p className="text-2xl font-black text-violet-600">{formatCurrency(totalValue)}</p>
+                  </div>
+                  {ingredientRows.length === 0 ? (
+                    <p className="text-sm font-semibold text-slate-400">No ingredients yet. Add them in the Recipes section, under Ingredients &amp; Purchases.</p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse min-w-[560px]">
+                        <thead>
+                          <tr className="text-slate-400 text-[10px] uppercase tracking-widest border-b border-slate-100">
+                            <th className="py-3 font-bold">Ingredient</th>
+                            <th className="py-3 font-bold">Qty In Hand</th>
+                            <th className="py-3 font-bold">Weighted Avg Cost</th>
+                            <th className="py-3 font-bold text-right">Value</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {ingredientRows.map((i: any) => (
+                            <tr key={i.id}>
+                              <td className="py-3 text-sm font-bold text-slate-900">{i.name}</td>
+                              <td className="py-3 text-sm text-slate-600">{Number(i.stockQuantity) || 0} {i.unit || ''}</td>
+                              <td className="py-3 text-sm text-slate-600">{formatCurrency(Number(i.costPrice) || 0)} / {i.unit || 'unit'}</td>
+                              <td className="py-3 text-sm font-bold text-slate-900 text-right">{formatCurrency(ingredientValue(i))}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         );
       })()}

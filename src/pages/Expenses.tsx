@@ -25,6 +25,8 @@ import { friendlyError } from '../lib/errors';
 import { MAX_DELETE_AT_ONCE, REASONS, useShopPermissions } from '../lib/permissions';
 import { db, type ExpenseRow, type FinanceAccountRow } from '../lib/db';
 import { syncFinanceFromCloud } from '../lib/sync';
+import BillsPanel from '../components/bills/BillsPanel';
+import { isBillExpense } from '../lib/bills';
 import {
   canWriteFinanceAccount,
   deleteExpenseWithAccount,
@@ -53,8 +55,12 @@ const Expenses: React.FC = () => {
     void syncFinanceFromCloud(shopId);
   }, [shopId]);
 
+  const [activeTab, setActiveTab] = useState<'bills' | 'expenses'>('bills');
+
   const expenses = useMemo(() => {
-    const list = expensesRaw || [];
+    // Bills live in the same table (accrual expense on bill date) but are
+    // managed in the Bills tab, not the immediate-expenses list.
+    const list = (expensesRaw || []).filter(e => !isBillExpense(e));
     return [...list].sort((a, b) => {
       const ta = toDisplayDate(a.expenseDate, a.createdAtClient)?.getTime() ?? 0;
       const tb = toDisplayDate(b.expenseDate, b.createdAtClient)?.getTime() ?? 0;
@@ -131,7 +137,7 @@ const Expenses: React.FC = () => {
     }
   };
 
-  const categories = ['Rent', 'Electricity', 'Salary', 'Miscellaneous', 'Utilities', 'Maintenance'];
+  const categories = ['Rent', 'Electricity', 'Gas', 'Water', 'Salary', 'Utilities', 'Maintenance', 'Packaging', 'Delivery', 'Marketing', 'Internet & Phone', 'Miscellaneous'];
   const toggleSelectAll = (checked: boolean) => setSelectedIds(checked ? filteredExpenses.map((e) => e.id) : []);
   const toggleSelectOne = (id: string, checked: boolean) => {
     setSelectedIds((prev) => checked ? [...new Set([...prev, id])] : prev.filter((x) => x !== id));
@@ -178,19 +184,41 @@ const Expenses: React.FC = () => {
             <DollarSign size={24} />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Expense Management</h1>
-            <p className="text-slate-500 text-sm">Track your operating costs and miscellaneous shop expenses</p>
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Bills &amp; Expenses</h1>
+            <p className="text-slate-500 text-sm">Bills are payable later (expense on bill date); expenses are paid immediately</p>
             {isCashier && <p className="text-slate-400 text-xs mt-0.5">{REASONS.editExpenses}</p>}
           </div>
         </div>
-        <button 
+        {activeTab === 'expenses' && (
+        <button
           onClick={() => setShowAddModal(true)}
           className="flex items-center gap-2 px-6 py-3 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-xl transition-all shadow-lg shadow-violet-600/20 uppercase tracking-wider text-sm"
         >
           <Plus size={20} />
           Add Expense
         </button>
+        )}
       </header>
+
+      <div className="flex bg-slate-100 border border-slate-200 rounded-2xl p-1 max-w-xl">
+        {([['bills', 'Bills (Payable)'], ['expenses', 'Expenses (Paid Now)']] as const).map(([key, label]) => (
+          <button key={key} type="button" onClick={() => setActiveTab(key)}
+            className={cn('flex-1 px-4 py-2.5 text-xs font-bold uppercase tracking-widest rounded-xl transition-all',
+              activeTab === key ? 'bg-white text-violet-600 shadow-sm' : 'text-slate-400 hover:text-slate-600')}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'bills' ? (
+        <BillsPanel
+          expenses={expensesRaw || []}
+          accounts={writableAccounts}
+          categories={categories}
+          isCashier={isCashier}
+        />
+      ) : (
+      <>
 
       {/* Stats Overview */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -372,6 +400,9 @@ const Expenses: React.FC = () => {
           </div>
         )}
       </div>
+
+      </>
+      )}
 
       {/* Add Expense Modal */}
       {(showAddModal || (!isCashier && editingExpense)) && (

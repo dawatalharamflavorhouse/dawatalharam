@@ -25,7 +25,8 @@ import {
   Sun,
   Home,
   Landmark,
-  ArrowLeftRight
+  ArrowLeftRight,
+  ChefHat
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConnectivity } from '../../hooks/useConnectivity';
@@ -118,14 +119,15 @@ const Sidebar: React.FC = () => {
     { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, roles: ['admin'] },
     { name: 'Manage Cash', path: '/cash', icon: Landmark, roles: ['admin'] },
     { name: 'Products', path: '/stock', icon: Package, roles: ['admin', 'cashier'] },
-    { name: 'Expenses', path: '/expenses', icon: DollarSign, roles: ['admin', 'cashier'] },
+    { name: 'Recipes', path: '/recipes', icon: ChefHat, roles: ['admin'] },
+    { name: 'Bills & Expenses', path: '/expenses', icon: DollarSign, roles: ['admin', 'cashier'] },
     { name: 'Credit / Customers', path: '/customers', icon: Users, roles: ['admin', 'cashier'] },
     { name: 'Inventory Logs', path: '/inventory-logs', icon: ClipboardList, roles: ['admin', 'cashier'] },
   ];
 
   const bottomNavItems = [
     { name: 'Sales History', path: '/sales', icon: History, roles: ['admin', 'cashier'] },
-    { name: 'Detailed Reports', path: '/reports/detailed', icon: FileText, roles: ['admin'] },
+    { name: 'Reports', path: '/reports/detailed', icon: FileText, roles: ['admin'] },
     { name: 'Shop Transfers', path: '/transfers', icon: ArrowLeftRight, roles: ['admin'] },
   ];
 

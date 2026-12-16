@@ -1,0 +1,307 @@
+// Recipe-based inventory costing for Dawat Al-Haram – Flavour House.
+//
+// Storage (interim, until dedicated recipes/recipe_items tables can be
+// migrated): a dish's recipe is JSON in the dish product row's unused `brand`
+// field, prefixed `recipe:v1:`. The products table already syncs to every
+// device, so recipes travel with the dish. Ingredients are product rows with
+// category 'Ingredient': stockQuantity = qty in hand (decimals allowed),
+// costPrice = weighted average cost per unit, unit = kg/litre/gram/piece/ml.
+//
+// Recipe sizing (Talha, 2026-12-17): Half and Full have SEPARATE standard
+// quantities. 2kg = Full x2, 3kg = Full x3, 1.5kg = Full + Half,
+// 2.5kg = 2xFull + Half, other custom decimals pro-rata on the Full recipe.
+
+export const INGREDIENT_CATEGORY = 'Ingredient';
+export const RECIPE_BRAND_PREFIX = 'recipe:v1:';
+
+export type RecipeSizeKind = 'half' | 'full' | 'kg' | 'regular';
+export type RecipeTab = 'half' | 'full' | 'regular';
+
+export interface RecipeLine {
+  ingredientId: string;
+  /** Standard quantity, in the ingredient's own unit (kg, litre, gram...). */
+  qty: number;
+}
+
+export interface DishRecipe {
+  half: RecipeLine[];
+  full: RecipeLine[];
+  regular: RecipeLine[];
+}
+
+export interface IngredientLike {
+  id: string;
+  name?: string | null;
+  category?: string | null;
+  unit?: string | null;
+  stockQuantity?: number | null;
+  /** Weighted average cost per unit. */
+  costPrice?: number | null;
+}
+
+export interface ConsumptionLine {
+  ingredientId: string;
+  name: string;
+  unit: string;
+  qty: number;
+  unitCost: number;
+  totalCost: number;
+  stockInHand: number;
+  /** Qty needed beyond stock in hand (stock clamps at 0; sale still completes). */
+  shortfall: number;
+}
+
+export const emptyRecipe = (): DishRecipe => ({ half: [], full: [], regular: [] });
+
+const cleanLines = (value: unknown): RecipeLine[] => {
+  if (!Array.isArray(value)) return [];
+  const out: RecipeLine[] = [];
+  for (const row of value) {
+    const ingredientId = typeof row?.ingredientId === 'string' ? row.ingredientId : '';
+    const qty = Number(row?.qty);
+    if (ingredientId && Number.isFinite(qty) && qty > 0) out.push({ ingredientId, qty });
+  }
+  return out;
+};
+
+export const isRecipeBrand = (brand: unknown): boolean =>
+  typeof brand === 'string' && brand.startsWith(RECIPE_BRAND_PREFIX);
+
+export const parseRecipe = (brand: unknown): DishRecipe => {
+  if (!isRecipeBrand(brand)) return emptyRecipe();
+  try {
+    const parsed = JSON.parse((brand as string).slice(RECIPE_BRAND_PREFIX.length));
+    return {
+      half: cleanLines(parsed?.half),
+      full: cleanLines(parsed?.full),
+      regular: cleanLines(parsed?.regular),
+    };
+  } catch {
+    return emptyRecipe();
+  }
+};
+
+export const serializeRecipe = (recipe: DishRecipe): string =>
+  RECIPE_BRAND_PREFIX + JSON.stringify({
+    half: cleanLines(recipe.half),
+    full: cleanLines(recipe.full),
+    regular: cleanLines(recipe.regular),
+  });
+
+export const recipeHasLines = (recipe: DishRecipe, tab?: RecipeTab): boolean =>
+  tab ? recipe[tab].length > 0
+    : recipe.half.length > 0 || recipe.full.length > 0 || recipe.regular.length > 0;
+
+export const isIngredient = (product: IngredientLike | null | undefined): boolean =>
+  product?.category === INGREDIENT_CATEGORY;
+
+const round6 = (n: number): number => Math.round(n * 1e6) / 1e6;
+export const roundMoney = (n: number): number => Math.round(n * 100) / 100;
+
+/**
+ * Weighted average cost after a purchase.
+ * newWAC = (qtyInHand x WAC + purchaseQty x rate) / (qtyInHand + purchaseQty).
+ * With nothing (or a shortfall) in hand, the purchase rate becomes the WAC.
+ */
+export const weightedAverageCost = (
+  qtyInHand: number,
+  currentWac: number,
+  purchaseQty: number,
+  purchaseRate: number,
+): number => {
+  const inHand = Number(qtyInHand) || 0;
+  const wac = Number(currentWac) || 0;
+  const qty = Number(purchaseQty) || 0;
+  const rate = Number(purchaseRate) || 0;
+  if (qty <= 0) return roundMoney(wac);
+  if (inHand <= 0) return roundMoney(rate);
+  return roundMoney(((inHand * wac) + (qty * rate)) / (inHand + qty));
+};
+
+/** Inventory (balance-sheet) value of one ingredient: qty in hand x WAC. */
+export const ingredientValue = (ingredient: IngredientLike): number =>
+  roundMoney(Math.max(0, Number(ingredient.stockQuantity) || 0) * (Number(ingredient.costPrice) || 0));
+
+export interface ScaledRecipe {
+  /** ingredientId -> standard qty for ONE count of the chosen size. */
+  quantities: Map<string, number>;
+  /** True when a needed Half/Full recipe is missing (fallback was used). */
+  incomplete: boolean;
+}
+
+const addScaled = (map: Map<string, number>, lines: RecipeLine[], factor: number) => {
+  for (const line of lines) {
+    map.set(line.ingredientId, round6((map.get(line.ingredientId) || 0) + line.qty * factor));
+  }
+};
+
+/**
+ * Standard ingredient quantities for one count of a size.
+ * Half/Full use their own separate recipes; kg sizes multiply the Full
+ * recipe, with a .5 fraction using the Half recipe (1.5kg = Full + Half).
+ * A missing Half recipe falls back to 0.5 x Full (flagged incomplete), and a
+ * missing Full recipe falls back to 2 x Half, so costing never silently
+ * drops to zero just because one tab is still empty.
+ */
+export const scaledRecipeQuantities = (
+  recipe: DishRecipe,
+  sizeKind: RecipeSizeKind,
+  kgAmount?: number,
+): ScaledRecipe => {
+  const quantities = new Map<string, number>();
+  let incomplete = false;
+
+  const addHalf = (factor: number) => {
+    if (recipe.half.length > 0) addScaled(quantities, recipe.half, factor);
+    else if (recipe.full.length > 0) { incomplete = true; addScaled(quantities, recipe.full, factor * 0.5); }
+    else incomplete = true;
+  };
+  const addFull = (factor: number) => {
+    if (recipe.full.length > 0) addScaled(quantities, recipe.full, factor);
+    else if (recipe.half.length > 0) { incomplete = true; addScaled(quantities, recipe.half, factor * 2); }
+    else incomplete = true;
+  };
+
+  if (sizeKind === 'half') addHalf(1);
+  else if (sizeKind === 'full') addFull(1);
+  else if (sizeKind === 'regular') {
+    if (recipe.regular.length > 0) addScaled(quantities, recipe.regular, 1);
+    else incomplete = true;
+  } else {
+    const kg = Number(kgAmount) || 0;
+    if (kg <= 0) incomplete = true;
+    else {
+      const whole = Math.floor(kg);
+      const frac = round6(kg - whole);
+      if (whole > 0) addFull(whole);
+      if (Math.abs(frac - 0.5) < 1e-9) addHalf(1);
+      else if (frac > 0) addFull(frac);
+    }
+  }
+  return { quantities, incomplete };
+};
+
+/** Live cost of one recipe tab at current ingredient WACs. */
+export const recipeTabCost = (
+  lines: RecipeLine[],
+  ingredientById: Map<string, IngredientLike>,
+): { cost: number; missingIngredient: boolean; zeroCost: boolean } => {
+  let cost = 0;
+  let missingIngredient = false;
+  let zeroCost = false;
+  for (const line of lines) {
+    const ingredient = ingredientById.get(line.ingredientId);
+    if (!ingredient) { missingIngredient = true; continue; }
+    const unitCost = Number(ingredient.costPrice) || 0;
+    if (unitCost <= 0) zeroCost = true;
+    cost += line.qty * unitCost;
+  }
+  return { cost: roundMoney(cost), missingIngredient, zeroCost };
+};
+
+export interface SaleConsumption {
+  consumption: ConsumptionLine[];
+  totalCost: number;
+  recipeMissing: boolean;
+  /** Recipe exists but a tab/ingredient/cost is missing, so COGS is partial. */
+  costIncomplete: boolean;
+  hasShortfall: boolean;
+}
+
+/**
+ * Ingredient consumption + COGS for a sold dish line, costed at the
+ * ingredients' weighted average cost at sale time (historical snapshot).
+ */
+export const computeSaleConsumption = (
+  recipe: DishRecipe,
+  ingredientById: Map<string, IngredientLike>,
+  sizeKind: RecipeSizeKind,
+  kgAmount: number | undefined,
+  count: number,
+): SaleConsumption => {
+  const recipeMissing = !recipeHasLines(recipe);
+  const { quantities, incomplete } = scaledRecipeQuantities(recipe, sizeKind, kgAmount);
+  const consumption: ConsumptionLine[] = [];
+  let totalCost = 0;
+  let costIncomplete = incomplete;
+  let hasShortfall = false;
+
+  for (const [ingredientId, perCountQty] of quantities) {
+    const qty = round6(perCountQty * (Number(count) || 0));
+    if (qty <= 0) continue;
+    const ingredient = ingredientById.get(ingredientId);
+    if (!ingredient) { costIncomplete = true; continue; }
+    const unitCost = Number(ingredient.costPrice) || 0;
+    if (unitCost <= 0) costIncomplete = true;
+    const stockInHand = Number(ingredient.stockQuantity) || 0;
+    const shortfall = round6(Math.max(0, qty - Math.max(0, stockInHand)));
+    if (shortfall > 0) hasShortfall = true;
+    const lineCost = roundMoney(qty * unitCost);
+    totalCost += lineCost;
+    consumption.push({
+      ingredientId,
+      name: ingredient.name || 'Ingredient',
+      unit: ingredient.unit || 'piece',
+      qty,
+      unitCost,
+      totalCost: lineCost,
+      stockInHand,
+      shortfall,
+    });
+  }
+
+  return {
+    consumption,
+    totalCost: roundMoney(totalCost),
+    recipeMissing,
+    costIncomplete: costIncomplete || recipeMissing,
+    hasShortfall,
+  };
+};
+
+/** Fallback for old carts/sales that only carry a size label in the name. */
+export const sizeFromLabel = (
+  sizeLabel: string | null | undefined,
+): { sizeKind: RecipeSizeKind; kgAmount?: number } => {
+  const label = (sizeLabel || '').trim().toLowerCase();
+  if (label === 'half') return { sizeKind: 'half' };
+  if (label === 'full' || label === 'full (1kg)') return { sizeKind: 'full' };
+  const kgMatch = label.match(/^(\d+(?:\.\d+)?)\s*kg$/);
+  if (kgMatch) {
+    const kg = parseFloat(kgMatch[1]);
+    if (kg === 1) return { sizeKind: 'full' };
+    return { sizeKind: 'kg', kgAmount: kg };
+  }
+  return { sizeKind: 'regular' };
+};
+
+export const COMMON_INGREDIENTS: Array<{ name: string; unit: string }> = [
+  { name: 'Chicken', unit: 'kg' },
+  { name: 'Mutton', unit: 'kg' },
+  { name: 'Beef', unit: 'kg' },
+  { name: 'Cooking Oil', unit: 'litre' },
+  { name: 'Desi Ghee', unit: 'kg' },
+  { name: 'Butter', unit: 'kg' },
+  { name: 'Cream', unit: 'litre' },
+  { name: 'Yogurt', unit: 'kg' },
+  { name: 'Milk', unit: 'litre' },
+  { name: 'Cheese', unit: 'kg' },
+  { name: 'Tomato', unit: 'kg' },
+  { name: 'Onion', unit: 'kg' },
+  { name: 'Ginger', unit: 'kg' },
+  { name: 'Garlic', unit: 'kg' },
+  { name: 'Green Chilli', unit: 'kg' },
+  { name: 'Potato', unit: 'kg' },
+  { name: 'Lemon', unit: 'kg' },
+  { name: 'Coriander', unit: 'kg' },
+  { name: 'Mint', unit: 'kg' },
+  { name: 'Mixed Spices', unit: 'kg' },
+  { name: 'Salt', unit: 'kg' },
+  { name: 'Sugar', unit: 'kg' },
+  { name: 'Rice', unit: 'kg' },
+  { name: 'Flour (Atta)', unit: 'kg' },
+  { name: 'Daal', unit: 'kg' },
+  { name: 'Lobia', unit: 'kg' },
+];
+
+export const INGREDIENT_UNITS = ['kg', 'litre', 'gram', 'ml', 'piece'] as const;

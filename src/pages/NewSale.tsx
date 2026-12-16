@@ -31,6 +31,12 @@ import { reverseSaleImpact } from '../lib/salesReversal';
 import { isValidRefillMl, roundRupees } from '../lib/quantities';
 import { MENU_CATEGORIES, MENU_DISHES, dishSizeOptions, kgPrice, formatKg, type MenuCategory, type MenuDish } from '../lib/menuData';
 import { loadRestaurantMenu } from '../lib/seedData';
+import {
+  computeSaleConsumption, isIngredient, parseRecipe, sizeFromLabel,
+  type RecipeSizeKind,
+} from '../lib/recipes';
+
+const MENU_DISH_NAMES = new Set(MENU_DISHES.map(d => d.name));
 import { fetchLiveStock, refreshLocalProducts, refreshLocalBottles, refreshAfterSaleReversal } from '../lib/liveStock';
 import { CLIENT_BUILD, getDeviceId } from '../lib/clientInfo';
 import Dexie from 'dexie';
@@ -63,6 +69,9 @@ const normalizeSplit = (value: any): SplitAmounts => ({
 // correct split look wrong (or a wrong one look right).
 const toPaisa = (rupees: number): number => Math.round(rupees * 100);
 
+const fmtRecipeQty = (n: number): string =>
+  Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000);
+
 /** A sale price: whole rupees above zero. */
 const isValidLinePrice = (price: unknown): boolean => {
   const n = Number(price);
@@ -78,6 +87,11 @@ interface CartItem {
   saleType: 'regular' | 'refill' | 'full_bottle';
   refillAmount?: number;
   bottleSize?: number;
+  // Restaurant dish lines: structured size so recipe consumption is exact.
+  dishName?: string;
+  sizeLabel?: string;
+  sizeKind?: RecipeSizeKind;
+  kgAmount?: number;
 }
 
 const NewSale: React.FC = () => {
@@ -94,16 +108,25 @@ const NewSale: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [cart, setCart] = useState<CartItem[]>(() => {
     if (editSale?.items) {
-      return editSale.items.map((item: any) => ({
-        productId: item.productId,
-        productName: item.productName,
-        category: item.category || 'unknown',
-        unitPrice: item.unitPrice,
-        quantity: item.quantity,
-        saleType: item.saleType,
-        refillAmount: item.refillAmount || undefined,
-        bottleSize: item.bottleSize || undefined
-      }));
+      return editSale.items.map((item: any) => {
+        const fallback = sizeFromLabel(item.sizeLabel
+          || (typeof item.productName === 'string' && item.productName.includes(' — ')
+            ? item.productName.split(' — ').pop() : undefined));
+        return {
+          productId: item.productId,
+          productName: item.productName,
+          category: item.category || 'unknown',
+          unitPrice: item.unitPrice,
+          quantity: item.quantity,
+          saleType: item.saleType,
+          refillAmount: item.refillAmount || undefined,
+          bottleSize: item.bottleSize || undefined,
+          dishName: item.dishName || undefined,
+          sizeLabel: item.sizeLabel || undefined,
+          sizeKind: item.sizeKind || fallback.sizeKind,
+          kgAmount: item.kgAmount ?? fallback.kgAmount,
+        };
+      });
     }
     try {
       const saved = localStorage.getItem(CART_KEY);
@@ -217,7 +240,7 @@ const NewSale: React.FC = () => {
     }, 0);
   };
 
-  const addDishToCart = (dish: MenuDish, sizeLabel: string, unitPrice: number, count: number) => {
+  const addDishToCart = (dish: MenuDish, sizeLabel: string, unitPrice: number, count: number, sizeKind: RecipeSizeKind, kgAmount?: number) => {
     const product = productByName.get(dish.name);
     if (!product) {
       toast.error('Load the restaurant menu first, then add dishes to the bill.', { duration: 6000 });
@@ -231,12 +254,9 @@ const NewSale: React.FC = () => {
       toast.error('Quantity must be a whole number above 0.');
       return;
     }
-    const availableStock = Number(product.stockQuantity) || 0;
-    const reservedAmount = getCartReservedAmount(product.id, product);
-    if (reservedAmount + count > availableStock) {
-      toast.error(`Not enough stock for ${dish.name}. Only ${Math.max(0, availableStock - reservedAmount)} left.`);
-      return;
-    }
+    // Dishes are cooked to order: billing is never blocked by dish stock.
+    // Recipe ingredients are deducted at checkout (clamped at zero with a
+    // shortfall flag if an ingredient is short).
 
     const lineName = sizeLabel === 'Regular' ? dish.name : `${dish.name} — ${sizeLabel}`;
     const existingItemIndex = cart.findIndex(item =>
@@ -255,6 +275,10 @@ const NewSale: React.FC = () => {
         unitPrice,
         quantity: count,
         saleType: 'regular',
+        dishName: dish.name,
+        sizeLabel,
+        sizeKind,
+        kgAmount,
       }]);
     }
     toast.success(`${lineName} added`);
@@ -272,8 +296,9 @@ const NewSale: React.FC = () => {
     const item = newCart[index];
     const newQty = Math.max(1, item.quantity + delta);
 
-    // --- Cart-wide stock validation on increment ---
-    if (delta > 0) {
+    // --- Cart-wide stock validation on increment (menu dishes are cooked
+    // to order and never blocked) ---
+    if (delta > 0 && !(item.dishName && MENU_DISH_NAMES.has(item.dishName))) {
       const product = products.find(p => p.id === item.productId);
       if (product) {
         const isELiquid = product.category === 'e-liquid';
@@ -332,7 +357,10 @@ const NewSale: React.FC = () => {
       // The answer also goes into the device copy, through the same rules as every
       // other server row: every unsynced sale on this device (waiting or failed) is
       // still taken off, and a newer live update is never overwritten.
-      const productIds = Array.from(new Set<string>(cart.map(i => i.productId)));
+      const productIds = Array.from(new Set<string>(
+        cart.filter(i => !(i.dishName && MENU_DISH_NAMES.has(i.dishName))).map(i => i.productId)
+      ));
+      if (productIds.length === 0) return true;
       const live = await fetchLiveStock(shopId!, productIds, { store: true });
       if (!live) return true;
 
@@ -458,6 +486,13 @@ const NewSale: React.FC = () => {
       const bottleUpdates = [];
       const productUpdates = [];
       const timestampIso = new Date().toISOString();
+
+      // Ingredient snapshot for recipe costing/deduction at sale-time WAC.
+      const allLocalProducts = await db.products.where('shopId').equals(shopId).toArray();
+      const ingredientById = new Map(
+        allLocalProducts.filter(isIngredient).map((prod: any) => [prod.id, prod])
+      );
+      const ingredientDeductions = new Map<string, number>();
 
       for (const item of cart) {
         if (item.saleType === 'refill') {
@@ -629,25 +664,76 @@ const NewSale: React.FC = () => {
           });
         } else {
           const productSnap = await db.products.get(item.productId);
-          productUpdates.push({ id: item.productId, deduction: item.quantity });
-          
-          const itemCostPrice = Number(productSnap?.costPrice) || 0;
-          const profit = (item.unitPrice * item.quantity) - (itemCostPrice * item.quantity);
-          
-          saleItems.push({
-            productId: item.productId, productName: item.productName, quantity: item.quantity,
-            unitPrice: item.unitPrice, costPrice: itemCostPrice, totalPrice: item.unitPrice * item.quantity,
-            totalCost: itemCostPrice * item.quantity, profit, saleType: item.saleType, refillAmount: null
-          });
+          const dishName = item.dishName
+            || (MENU_DISH_NAMES.has(productSnap?.name || '') ? productSnap?.name : undefined);
 
-          inventoryLogs.push({
-            id: crypto.randomUUID(), shopId, productId: item.productId, productName: item.productName,
-            action: 'sale', type: 'sale', change: -item.quantity, quantityChange: -item.quantity,
-            newStock: (Number(productSnap?.stockQuantity) || 0) - item.quantity,
-            reason: `Sale: ${item.saleType}`, notes: `Sale: ${item.saleType}`,
-            ...actorMeta, createdAt: timestampIso, createdAtClient: timestampIso
-          });
+          if (dishName && MENU_DISH_NAMES.has(dishName)) {
+            // Restaurant dish: cost and stock come from the recipe, not the
+            // dish row. Half/Full recipes are separate; kg sizes multiply
+            // the Full recipe (1.5kg = Full + Half). Billing never blocks:
+            // ingredient stock clamps at zero and any shortfall is flagged.
+            const fallback = sizeFromLabel(item.sizeLabel
+              || (item.productName.includes(' — ') ? item.productName.split(' — ').pop() : undefined));
+            const sizeKind = item.sizeKind || fallback.sizeKind;
+            const kgAmount = item.kgAmount ?? fallback.kgAmount;
+            const recipe = parseRecipe(productSnap?.brand);
+            const result = computeSaleConsumption(recipe, ingredientById, sizeKind, kgAmount, item.quantity);
+            const totalCost = result.totalCost;
+            const itemCostPrice = item.quantity > 0 ? totalCost / item.quantity : 0;
+            const profit = (item.unitPrice * item.quantity) - totalCost;
+
+            for (const line of result.consumption) {
+              ingredientDeductions.set(
+                line.ingredientId,
+                Math.round(((ingredientDeductions.get(line.ingredientId) || 0) + line.qty) * 1e6) / 1e6,
+              );
+              inventoryLogs.push({
+                id: crypto.randomUUID(), shopId, productId: line.ingredientId, productName: line.name,
+                action: 'sale', type: 'sale', change: -line.qty, quantityChange: -line.qty,
+                newStock: Math.max(0, line.stockInHand - line.qty),
+                reason: `Recipe consumption: ${item.productName} x ${item.quantity}`,
+                notes: `${fmtRecipeQty(line.qty)} ${line.unit} for ${item.productName} x ${item.quantity} @ WAC ${line.unitCost}`
+                  + (line.shortfall > 0 ? ` — SHORTFALL ${fmtRecipeQty(line.shortfall)} ${line.unit} (stock clamped at 0)` : ''),
+                ...actorMeta, createdAt: timestampIso, createdAtClient: timestampIso
+              });
+            }
+
+            saleItems.push({
+              productId: item.productId, productName: item.productName, category: item.category,
+              quantity: item.quantity, unitPrice: item.unitPrice, costPrice: itemCostPrice,
+              totalPrice: item.unitPrice * item.quantity, totalCost, profit,
+              saleType: item.saleType, refillAmount: null,
+              dishName, sizeLabel: item.sizeLabel || null, sizeKind, kgAmount: kgAmount ?? null,
+              ingredientConsumption: result.consumption,
+              recipeMissing: result.recipeMissing,
+              costIncomplete: result.costIncomplete,
+              stockShortfall: result.hasShortfall,
+            });
+          } else {
+            productUpdates.push({ id: item.productId, deduction: item.quantity });
+
+            const itemCostPrice = Number(productSnap?.costPrice) || 0;
+            const profit = (item.unitPrice * item.quantity) - (itemCostPrice * item.quantity);
+
+            saleItems.push({
+              productId: item.productId, productName: item.productName, quantity: item.quantity,
+              unitPrice: item.unitPrice, costPrice: itemCostPrice, totalPrice: item.unitPrice * item.quantity,
+              totalCost: itemCostPrice * item.quantity, profit, saleType: item.saleType, refillAmount: null
+            });
+
+            inventoryLogs.push({
+              id: crypto.randomUUID(), shopId, productId: item.productId, productName: item.productName,
+              action: 'sale', type: 'sale', change: -item.quantity, quantityChange: -item.quantity,
+              newStock: (Number(productSnap?.stockQuantity) || 0) - item.quantity,
+              reason: `Sale: ${item.saleType}`, notes: `Sale: ${item.saleType}`,
+              ...actorMeta, createdAt: timestampIso, createdAtClient: timestampIso
+            });
+          }
         }
+      }
+
+      for (const [ingredientId, deduction] of ingredientDeductions) {
+        if (deduction > 0) productUpdates.push({ id: ingredientId, deduction });
       }
 
       const totalCOGS = saleItems.reduce((acc, item) => acc + (item.totalCost || 0), 0);
@@ -1352,7 +1438,16 @@ const NewSale: React.FC = () => {
                 )}
 
                 <button
-                  onClick={() => addDishToCart(dish, sizeLabel, unitPrice, dishCount)}
+                  onClick={() => addDishToCart(
+                    dish, sizeLabel, unitPrice, dishCount,
+                    dish.sizeType === 'piece' ? 'regular'
+                      : isCustomKg ? 'kg'
+                      : selectedSize === 'Half' ? 'half'
+                      : selectedSize === 'Full' ? 'full' : 'kg',
+                    dish.sizeType === 'kg'
+                      ? (isCustomKg ? customKg : selectedSize === '2kg' ? 2 : selectedSize === '3kg' ? 3 : undefined)
+                      : undefined,
+                  )}
                   disabled={!canAdd}
                   className="w-full h-16 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-[20px] shadow-[0_8px_20px_-6px_rgba(139,92,246,0.5)] transition-all active:scale-[0.98] text-lg focus:ring-4 focus:ring-violet-500/30 outline-none disabled:opacity-50 disabled:cursor-not-allowed"
                 >

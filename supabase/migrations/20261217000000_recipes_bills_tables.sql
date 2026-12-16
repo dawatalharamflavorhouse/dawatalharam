@@ -1,0 +1,46 @@
+-- FUTURE MIGRATION — NOT YET APPLIED. Do not run without a data migration plan.
+-- Today recipes live as JSON in products.brand ('recipe:v1:...'), ingredients
+-- are products with category 'Ingredient', and bills are expenses rows with
+-- 'bill:v1:{...}' JSON in description (see src/lib/recipes.ts, src/lib/bills.ts).
+-- These tables are the proper long-term home once migration access is available.
+
+-- create table public.recipes (
+--   id text primary key,
+--   "shopId" text not null,
+--   "dishProductId" text not null references public.products(id),
+--   size text not null check (size in ('half', 'full', 'regular')),
+--   "createdAt" timestamptz not null default now(),
+--   "updatedAt" timestamptz not null default now(),
+--   unique ("shopId", "dishProductId", size)
+-- );
+--
+-- create table public.recipe_items (
+--   id text primary key,
+--   "recipeId" text not null references public.recipes(id) on delete cascade,
+--   "ingredientProductId" text not null references public.products(id),
+--   qty numeric not null check (qty > 0)
+-- );
+--
+-- create table public.bills (
+--   id text primary key,
+--   "shopId" text not null,
+--   vendor text not null,
+--   category text not null,
+--   description text,
+--   amount numeric not null check (amount > 0),
+--   "billDate" date not null,
+--   "dueDate" date,
+--   "expenseId" text references public.expenses(id),
+--   "createdAt" timestamptz not null default now(),
+--   "updatedAt" timestamptz not null default now()
+-- );
+--
+-- create table public.bill_payments (
+--   id text primary key,
+--   "billId" text not null references public.bills(id) on delete cascade,
+--   amount numeric not null check (amount > 0),
+--   "accountId" text not null,
+--   "paymentDate" date not null,
+--   note text,
+--   "financeTxId" text
+-- );

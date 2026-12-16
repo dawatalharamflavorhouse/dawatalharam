@@ -18,11 +18,12 @@ import Sales from './pages/Sales';
 import Customers from './pages/Customers';
 
 import Expenses from './pages/Expenses';
-import DetailedReports from './pages/DetailedReports';
+import Reports from './pages/Reports';
 import InventoryLogs from './pages/InventoryLogs';
 import Settings from './pages/Settings';
 import Transfers from './pages/Transfers';
 import ManageCash from './pages/ManageCash';
+import Recipes from './pages/Recipes';
 
 const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return (
@@ -95,6 +96,12 @@ function App() {
             } />
             
             
+            <Route path="/recipes" element={
+              <ProtectedRoute requiredRole="admin">
+                <Layout><Recipes /></Layout>
+              </ProtectedRoute>
+            } />
+            
             <Route path="/expenses" element={
               <ProtectedRoute>
                 <Layout><Expenses /></Layout>
@@ -103,7 +110,7 @@ function App() {
             
             <Route path="/reports/detailed" element={
               <ProtectedRoute requiredRole="admin">
-                <Layout><DetailedReports /></Layout>
+                <Layout><Reports /></Layout>
               </ProtectedRoute>
             } />
             
