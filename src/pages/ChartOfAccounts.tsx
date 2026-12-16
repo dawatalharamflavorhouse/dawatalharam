@@ -1,0 +1,498 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import toast from 'react-hot-toast';
+import { BookOpen, Plus, Search, X, Check, PackagePlus, AlertTriangle } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { supabase } from '../lib/supabase';
+import { db } from '../lib/db';
+import { fetchAllPages } from '../lib/fetchAllPages';
+import { formatCurrency, cn } from '../lib/utils';
+import LoadingSpinner from '../components/ui/LoadingSpinner';
+import {
+  ACCOUNT_TYPES, accountBalances, cogsAccounts, inventoryAccounts, linkForItem,
+  reportSection, type AccountType, type CoaAccount, type CoaDocument,
+} from '../lib/coa';
+import { loadCoa, saveCoa } from '../lib/coaStore';
+import type { AccountingData } from '../lib/accounting';
+import { readyMadeProducts } from '../lib/accounting';
+import {
+  INGREDIENT_CATEGORY, INGREDIENT_UNITS, READY_MADE_CATEGORY, ingredientValue,
+  isIngredient, purchasedStock, purchasedValue, serializeRecipe,
+} from '../lib/recipes';
+
+// Chart of Accounts (QBO-style). Balances are computed from the same records
+// as Reports, so COA and reports always tie. Inventory items are created
+// here and linked to an Inventory account + COGS account; purchases debit
+// the inventory account, sales credit it through COGS at weighted average.
+
+const inputCls = 'w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-violet-500/20';
+const labelCls = 'block text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-1.5';
+
+const ChartOfAccounts: React.FC = () => {
+  const { shopId } = useAuth();
+  const [data, setData] = useState<AccountingData | null>(null);
+  const [coa, setCoa] = useState<CoaDocument | null>(null);
+  const [rowId, setRowId] = useState<string | null>(null);
+  const [storageOk, setStorageOk] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [showInactive, setShowInactive] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [accountForm, setAccountForm] = useState<null | {
+    id?: string; name: string; type: AccountType; detailType: string; parentId: string;
+  }>(null);
+  const [itemForm, setItemForm] = useState<null | {
+    name: string; kind: 'ingredient' | 'readyMade'; unit: string;
+    openingQty: string; openingRate: string; sellingPrice: string;
+    inventoryAccountId: string; cogsAccountId: string; newSubAccount: string;
+  }>(null);
+
+  const load = async () => {
+    if (!shopId) return;
+    setLoading(true);
+    try {
+      const fetchTable = (table: string, filterCol = 'shopId') =>
+        fetchAllPages<any>((from, to) =>
+          supabase.from(table).select('*').eq(filterCol, shopId).range(from, to));
+      const [sales, expenses, customers, products, accounts, financeTxs] = await Promise.all([
+        fetchTable('sales'), fetchTable('expenses'), fetchTable('customers'),
+        fetchTable('products'), fetchTable('finance_accounts', 'ownerShopId'),
+        fetchTable('finance_transactions'),
+      ]);
+      setData({ sales, expenses, customers, products, accounts, financeTxs });
+      const categories = [...new Set(expenses.map((e: any) => e.category).filter(Boolean))];
+      const result = await loadCoa(shopId, categories);
+      setCoa(result.coa);
+      setRowId(result.rowId);
+      setStorageOk(result.storageOk);
+    } catch (e: any) {
+      toast.error(e?.message || 'Chart of Accounts could not be loaded.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { load(); }, [shopId]);
+
+  const balances = useMemo(() => {
+    if (!data || !coa) return {} as Record<string, number>;
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), 1);
+    return accountBalances(data, coa, start, now);
+  }, [data, coa]);
+
+  const persist = async (next: CoaDocument, success: string) => {
+    if (!shopId || saving) return;
+    setSaving(true);
+    try {
+      const id = await saveCoa(shopId, rowId, next);
+      setRowId(id);
+      setCoa(next);
+      setStorageOk(true);
+      toast.success(success);
+    } catch (e: any) {
+      toast.error(e?.message || 'Could not save. Check connection and try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveAccount = async () => {
+    if (!coa || !accountForm) return;
+    const name = accountForm.name.trim();
+    if (!name) { toast.error('Account name is required.'); return; }
+    const duplicate = coa.accounts.some(a =>
+      a.name.toLowerCase() === name.toLowerCase() && a.id !== accountForm.id);
+    if (duplicate) { toast.error(`An account named "${name}" already exists.`); return; }
+    let accounts: CoaAccount[];
+    if (accountForm.id) {
+      accounts = coa.accounts.map(a => a.id === accountForm.id
+        ? { ...a, name, detailType: accountForm.detailType.trim() || a.type,
+            ...(accountForm.parentId ? { parentId: accountForm.parentId } : { parentId: undefined }) }
+        : a);
+    } else {
+      accounts = [...coa.accounts, {
+        id: `acc-${crypto.randomUUID().slice(0, 8)}`, name, type: accountForm.type,
+        detailType: accountForm.detailType.trim() || accountForm.type,
+        ...(accountForm.parentId ? { parentId: accountForm.parentId } : {}),
+        active: true,
+      }];
+    }
+    await persist({ ...coa, accounts }, accountForm.id ? 'Account updated.' : `Account "${name}" created — it is now available in Bills & Expenses and Reports.`);
+    setAccountForm(null);
+  };
+
+  const toggleActive = async (account: CoaAccount) => {
+    if (!coa || account.system) return;
+    const accounts = coa.accounts.map(a => a.id === account.id ? { ...a, active: !a.active } : a);
+    await persist({ ...coa, accounts }, account.active ? `"${account.name}" deactivated.` : `"${account.name}" reactivated.`);
+  };
+
+  const createItem = async () => {
+    if (!coa || !shopId || !itemForm || saving) return;
+    const name = itemForm.name.trim();
+    if (!name) { toast.error('Item name is required.'); return; }
+    if ((data?.products || []).some((p: any) => (p.name || '').toLowerCase() === name.toLowerCase())) {
+      toast.error(`"${name}" already exists.`); return;
+    }
+    setSaving(true);
+    try {
+      let nextCoa = coa;
+      let inventoryAccountId = itemForm.inventoryAccountId;
+      const subName = itemForm.newSubAccount.trim();
+      if (subName) {
+        const parentId = itemForm.kind === 'ingredient' ? 'inventory-ingredients' : 'inventory-ready-made';
+        const sub: CoaAccount = {
+          id: `acc-${crypto.randomUUID().slice(0, 8)}`, name: subName, type: 'Inventory',
+          detailType: 'Inventory', parentId, active: true,
+        };
+        nextCoa = { ...nextCoa, accounts: [...nextCoa.accounts, sub] };
+        inventoryAccountId = sub.id;
+      }
+      const openingQty = parseFloat(itemForm.openingQty) || 0;
+      const openingRate = parseFloat(itemForm.openingRate) || 0;
+      const product = {
+        id: crypto.randomUUID(), name, shopId,
+        category: itemForm.kind === 'ingredient' ? INGREDIENT_CATEGORY : READY_MADE_CATEGORY,
+        unit: itemForm.unit, stockQuantity: openingQty, costPrice: openingRate,
+        sellingPrice: parseFloat(itemForm.sellingPrice) || 0, minStockLevel: 0,
+        brand: itemForm.kind === 'readyMade'
+          ? serializeRecipe({ half: [], full: [], regular: [], mode: 'purchased', stockInitialized: true })
+          : null,
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      };
+      const { error } = await supabase.from('products').insert(product);
+      if (error) throw new Error(error.message);
+      await db.products.put(product as any);
+      nextCoa = {
+        ...nextCoa,
+        itemLinks: {
+          ...nextCoa.itemLinks,
+          [product.id]: { inventoryAccountId, cogsAccountId: itemForm.cogsAccountId },
+        },
+      };
+      const id = await saveCoa(shopId, rowId, nextCoa);
+      setRowId(id);
+      setCoa(nextCoa);
+      toast.success(`${name} created and linked to its inventory + COGS accounts. Purchase it via Bills & Expenses → Inventory Purchase.`);
+      setItemForm(null);
+      await load();
+    } catch (e: any) {
+      toast.error(e?.message || 'Item could not be created.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const setItemLink = async (productId: string, kind: 'ingredient' | 'readyMade',
+    field: 'inventoryAccountId' | 'cogsAccountId', value: string) => {
+    if (!coa) return;
+    const current = linkForItem(coa, productId, kind);
+    await persist(
+      { ...coa, itemLinks: { ...coa.itemLinks, [productId]: { ...current, [field]: value } } },
+      'Item account link updated.',
+    );
+  };
+
+  if (loading && !coa) return <LoadingSpinner />;
+  if (!coa) return null;
+
+  const visible = coa.accounts
+    .filter(a => showInactive || a.active)
+    .filter(a => !search || a.name.toLowerCase().includes(search.toLowerCase())
+      || a.type.toLowerCase().includes(search.toLowerCase()));
+  const sections = [...new Set(visible.map(a => reportSection(a.type)))];
+  const items = [
+    ...(data?.products || []).filter(isIngredient).map((p: any) => ({
+      product: p, kind: 'ingredient' as const,
+      qty: Number(p.stockQuantity) || 0, wac: Number(p.costPrice) || 0, value: ingredientValue(p),
+    })),
+    ...readyMadeProducts(data?.products || []).map((p: any) => {
+      const s = purchasedStock(p);
+      return { product: p, kind: 'readyMade' as const, qty: s.qty, wac: s.wac, value: purchasedValue(p) };
+    }),
+  ].sort((a, b) => (a.product.name || '').localeCompare(b.product.name || ''));
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-black text-slate-900 flex items-center gap-2">
+            <BookOpen className="text-violet-600" /> Chart of Accounts
+          </h2>
+          <p className="text-slate-500 text-sm mt-1">
+            QBO-style accounts. Balances are computed from sales, bills, expenses and inventory,
+            so they tie to Reports. Income/COGS/Expense balances are month-to-date.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => setItemForm({
+            name: '', kind: 'ingredient', unit: 'kg', openingQty: '', openingRate: '',
+            sellingPrice: '', inventoryAccountId: 'inventory-ingredients',
+            cogsAccountId: 'cogs-food', newSubAccount: '',
+          })} className="px-4 py-3 bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold rounded-2xl flex items-center gap-2">
+            <PackagePlus size={18} /> New Inventory Item
+          </button>
+          <button type="button" onClick={() => setAccountForm({
+            name: '', type: 'Expense', detailType: '', parentId: '',
+          })} className="px-4 py-3 bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold rounded-2xl flex items-center gap-2">
+            <Plus size={18} /> New Account
+          </button>
+        </div>
+      </div>
+
+      {!storageOk && (
+        <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl text-sm font-semibold text-amber-800 flex gap-2">
+          <AlertTriangle size={18} /> Stored chart could not be loaded — showing the standard accounts.
+          Saving will retry; check connection if it fails.
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-3 items-center">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input className={cn(inputCls, 'pl-11')} placeholder="Search accounts..."
+            value={search} onChange={e => setSearch(e.target.value)} />
+        </div>
+        <label className="flex items-center gap-2 text-sm font-semibold text-slate-600">
+          <input type="checkbox" checked={showInactive} onChange={e => setShowInactive(e.target.checked)} />
+          Show inactive
+        </label>
+      </div>
+
+      {sections.map(section => (
+        <div key={section} className="glass-card p-6">
+          <h3 className="text-sm font-extrabold text-slate-900 uppercase tracking-wider mb-3">{section}</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[680px]">
+              <thead>
+                <tr className="text-slate-400 text-[10px] uppercase tracking-widest border-b border-slate-100">
+                  {['Account Name', 'Type', 'Detail Type', 'Balance', 'Status', ''].map(h => (
+                    <th key={h} className="py-2.5 px-3 font-bold">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {visible.filter(a => reportSection(a.type) === section).map(account => (
+                  <tr key={account.id} className={cn(!account.active && 'opacity-50')}>
+                    <td className={cn('py-3 px-3 text-sm font-bold text-slate-900', account.parentId && 'pl-8')}>
+                      {account.name}
+                    </td>
+                    <td className="py-3 px-3 text-sm text-slate-600">{account.type}</td>
+                    <td className="py-3 px-3 text-sm text-slate-600">{account.detailType}</td>
+                    <td className="py-3 px-3 text-sm font-bold text-slate-900">{formatCurrency(balances[account.id] || 0)}</td>
+                    <td className="py-3 px-3">
+                      <span className={cn('px-2 py-0.5 rounded-full text-[10px] font-bold uppercase',
+                        account.active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500')}>
+                        {account.active ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 text-right whitespace-nowrap">
+                      <button type="button" className="text-sm font-bold text-violet-600 mr-3"
+                        onClick={() => setAccountForm({
+                          id: account.id, name: account.name, type: account.type,
+                          detailType: account.detailType, parentId: account.parentId || '',
+                        })}>Edit</button>
+                      {!account.system && (
+                        <button type="button" className="text-sm font-bold text-slate-500"
+                          onClick={() => toggleActive(account)}>
+                          {account.active ? 'Deactivate' : 'Reactivate'}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+
+      <div className="glass-card p-6">
+        <h3 className="text-sm font-extrabold text-slate-900 uppercase tracking-wider mb-1">
+          Inventory Items &amp; Their Accounts
+        </h3>
+        <p className="text-xs text-slate-400 mb-3">
+          Purchases debit the item's Inventory account; sales credit it through its COGS account.
+          Assign a sub-account (create one with New Account, type Inventory) to split balances per item group.
+        </p>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[820px]">
+            <thead>
+              <tr className="text-slate-400 text-[10px] uppercase tracking-widest border-b border-slate-100">
+                {['Item', 'Kind', 'Stock', 'WAC', 'Value', 'Inventory Account', 'COGS Account'].map(h => (
+                  <th key={h} className="py-2.5 px-3 font-bold">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {items.map(({ product, kind, qty, wac, value }) => {
+                const link = linkForItem(coa, product.id, kind);
+                return (
+                  <tr key={product.id}>
+                    <td className="py-3 px-3 text-sm font-bold text-slate-900">{product.name}</td>
+                    <td className="py-3 px-3 text-sm text-slate-600">{kind === 'ingredient' ? 'Ingredient' : 'Ready-made'}</td>
+                    <td className="py-3 px-3 text-sm text-slate-600">{qty} {product.unit || ''}</td>
+                    <td className="py-3 px-3 text-sm text-slate-600">{formatCurrency(wac)}</td>
+                    <td className="py-3 px-3 text-sm font-bold text-slate-900">{formatCurrency(value)}</td>
+                    <td className="py-3 px-3">
+                      <select className="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold"
+                        value={link.inventoryAccountId}
+                        onChange={e => setItemLink(product.id, kind, 'inventoryAccountId', e.target.value)}>
+                        {inventoryAccounts(coa).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                      </select>
+                    </td>
+                    <td className="py-3 px-3">
+                      <select className="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold"
+                        value={link.cogsAccountId}
+                        onChange={e => setItemLink(product.id, kind, 'cogsAccountId', e.target.value)}>
+                        {cogsAccounts(coa).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                      </select>
+                    </td>
+                  </tr>
+                );
+              })}
+              {items.length === 0 && (
+                <tr><td colSpan={7} className="py-10 text-center text-slate-400 font-semibold">
+                  No inventory items yet. Use New Inventory Item above, or load ingredients in Recipes.
+                </td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {accountForm && (
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-[28px] w-full max-w-md max-h-[90vh] overflow-y-auto">
+            <div className="p-6 border-b border-slate-100 flex justify-between items-center">
+              <h3 className="text-lg font-black text-slate-900">{accountForm.id ? 'Edit Account' : 'New Account'}</h3>
+              <button type="button" onClick={() => setAccountForm(null)}><X size={20} /></button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div>
+                <label className={labelCls}>Account Name</label>
+                <input className={inputCls} value={accountForm.name} placeholder="e.g. Staff Food"
+                  onChange={e => setAccountForm({ ...accountForm, name: e.target.value })} />
+              </div>
+              <div>
+                <label className={labelCls}>Account Type</label>
+                <select className={inputCls} value={accountForm.type} disabled={!!accountForm.id}
+                  onChange={e => setAccountForm({ ...accountForm, type: e.target.value as AccountType })}>
+                  {ACCOUNT_TYPES.map(t => <option key={t} value={t}>{t === 'Cash' ? 'Cash (Cash on hand)' : t}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className={labelCls}>Detail Type</label>
+                <input className={inputCls} value={accountForm.detailType} placeholder="e.g. Utilities"
+                  onChange={e => setAccountForm({ ...accountForm, detailType: e.target.value })} />
+              </div>
+              <div>
+                <label className={labelCls}>Sub-account of (optional)</label>
+                <select className={inputCls} value={accountForm.parentId}
+                  onChange={e => setAccountForm({ ...accountForm, parentId: e.target.value })}>
+                  <option value="">— None —</option>
+                  {coa.accounts.filter(a => a.type === accountForm.type && a.id !== accountForm.id)
+                    .map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+              </div>
+              <p className="text-[11px] font-semibold text-slate-400">
+                Expense accounts appear immediately in Bills &amp; Expenses; Inventory accounts can be
+                assigned to items below; all accounts appear in Reports.
+              </p>
+              <button type="button" onClick={saveAccount} disabled={saving}
+                className="w-full h-14 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-[20px] flex items-center justify-center gap-2 disabled:opacity-50">
+                <Check size={20} /> {saving ? 'Saving...' : 'Save Account'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {itemForm && (
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-[28px] w-full max-w-md max-h-[90vh] overflow-y-auto">
+            <div className="p-6 border-b border-slate-100 flex justify-between items-center">
+              <h3 className="text-lg font-black text-slate-900">New Inventory Item</h3>
+              <button type="button" onClick={() => setItemForm(null)}><X size={20} /></button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div className="flex bg-slate-100 rounded-2xl p-1">
+                {([['ingredient', 'Ingredient'], ['readyMade', 'Ready-made Product']] as const).map(([key, label]) => (
+                  <button key={key} type="button"
+                    onClick={() => setItemForm({
+                      ...itemForm, kind: key,
+                      unit: key === 'ingredient' ? 'kg' : 'piece',
+                      inventoryAccountId: key === 'ingredient' ? 'inventory-ingredients' : 'inventory-ready-made',
+                    })}
+                    className={cn('flex-1 px-3 py-2.5 text-xs font-bold uppercase tracking-widest rounded-xl',
+                      itemForm.kind === key ? 'bg-white text-violet-600 shadow-sm' : 'text-slate-400')}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div>
+                <label className={labelCls}>Item Name</label>
+                <input className={inputCls} value={itemForm.name}
+                  placeholder={itemForm.kind === 'ingredient' ? 'e.g. Chicken' : 'e.g. Cold Drink 1.5L'}
+                  onChange={e => setItemForm({ ...itemForm, name: e.target.value })} />
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className={labelCls}>Unit</label>
+                  <select className={inputCls} value={itemForm.unit}
+                    onChange={e => setItemForm({ ...itemForm, unit: e.target.value })}>
+                    {[...new Set([...INGREDIENT_UNITS, 'piece', 'portion'])].map(u =>
+                      <option key={u} value={u}>{u}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>Opening Qty</label>
+                  <input className={inputCls} type="number" min="0" step="0.001" value={itemForm.openingQty}
+                    onChange={e => setItemForm({ ...itemForm, openingQty: e.target.value })} />
+                </div>
+                <div>
+                  <label className={labelCls}>Opening Rate (Rs)</label>
+                  <input className={inputCls} type="number" min="0" step="0.01" value={itemForm.openingRate}
+                    onChange={e => setItemForm({ ...itemForm, openingRate: e.target.value })} />
+                </div>
+              </div>
+              {itemForm.kind === 'readyMade' && (
+                <div>
+                  <label className={labelCls}>Selling Price (Rs)</label>
+                  <input className={inputCls} type="number" min="0" step="1" value={itemForm.sellingPrice}
+                    onChange={e => setItemForm({ ...itemForm, sellingPrice: e.target.value })} />
+                </div>
+              )}
+              <div>
+                <label className={labelCls}>Inventory Account</label>
+                <select className={inputCls} value={itemForm.inventoryAccountId}
+                  onChange={e => setItemForm({ ...itemForm, inventoryAccountId: e.target.value })}>
+                  {inventoryAccounts(coa).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className={labelCls}>Or create sub-account for this item</label>
+                <input className={inputCls} value={itemForm.newSubAccount}
+                  placeholder="e.g. Inventory - Chicken (optional)"
+                  onChange={e => setItemForm({ ...itemForm, newSubAccount: e.target.value })} />
+              </div>
+              <div>
+                <label className={labelCls}>COGS Account</label>
+                <select className={inputCls} value={itemForm.cogsAccountId}
+                  onChange={e => setItemForm({ ...itemForm, cogsAccountId: e.target.value })}>
+                  {cogsAccounts(coa).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+              </div>
+              <button type="button" onClick={createItem} disabled={saving}
+                className="w-full h-14 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-[20px] flex items-center justify-center gap-2 disabled:opacity-50">
+                <Check size={20} /> {saving ? 'Creating...' : 'Create Inventory Item'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default ChartOfAccounts;

@@ -7,7 +7,7 @@
 // payments only move cash/bank and AR/AP.
 
 import { ageingBucket, isInventoryPurchaseRow, parseBillData, toBill } from './bills';
-import { dishModeOf, ingredientValue, isIngredient, purchasedValue } from './recipes';
+import { READY_MADE_CATEGORY, dishModeOf, ingredientValue, isIngredient, purchasedValue } from './recipes';
 import { MENU_DISHES } from './menuData';
 import { INVENTORY_PURCHASE_CATEGORY, INVENTORY_PURCHASE_PREFIX } from './inventory';
 
@@ -15,8 +15,9 @@ const MENU_DISH_CATEGORY = new Map(MENU_DISHES.map(d => [d.name, d.category]));
 
 /** Ready-made (purchased-mode) dish rows with real, initialized stock. */
 export const readyMadeProducts = (products: any[]): any[] =>
-  products.filter(p => MENU_DISH_CATEGORY.has(p?.name)
-    && dishModeOf(MENU_DISH_CATEGORY.get(p.name), p.brand) === 'purchased');
+  products.filter(p => p?.category === READY_MADE_CATEGORY
+    || (MENU_DISH_CATEGORY.has(p?.name)
+      && dishModeOf(MENU_DISH_CATEGORY.get(p.name), p.brand) === 'purchased'));
 
 export interface AccountingData {
   sales: any[];

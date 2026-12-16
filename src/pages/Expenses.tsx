@@ -28,6 +28,7 @@ import { syncFinanceFromCloud } from '../lib/sync';
 import BillsPanel from '../components/bills/BillsPanel';
 import { isBillExpense } from '../lib/bills';
 import { useData } from '../contexts/DataContext';
+import { useExpenseAccountNames } from '../hooks/useCoa';
 import InventoryPurchaseFields, {
   emptyPurchaseLine, purchaseDraftTotal, type PurchaseLineDraft,
 } from '../components/inventory/InventoryPurchaseFields';
@@ -156,7 +157,13 @@ const Expenses: React.FC = () => {
     }
   };
 
-  const categories = ['Rent', 'Electricity', 'Gas', 'Water', 'Salary', 'Utilities', 'Maintenance', 'Packaging', 'Delivery', 'Marketing', 'Internet & Phone', 'Miscellaneous'];
+  // Expense accounts come from the Chart of Accounts (new accounts created
+  // there appear here); existing categories are kept so old rows still map.
+  const coaExpenseAccounts = useExpenseAccountNames(shopId);
+  const categories = useMemo(() => [...new Set([
+    ...coaExpenseAccounts,
+    ...expenses.map((e: any) => e.category).filter((c: string) => c && c !== 'Inventory Purchase'),
+  ])].sort((a, b) => a.localeCompare(b)), [coaExpenseAccounts, expenses]);
   const toggleSelectAll = (checked: boolean) => setSelectedIds(checked ? filteredExpenses.map((e) => e.id) : []);
   const toggleSelectOne = (id: string, checked: boolean) => {
     setSelectedIds((prev) => checked ? [...new Set([...prev, id])] : prev.filter((x) => x !== id));
@@ -704,7 +711,7 @@ const AddExpenseModal: React.FC<{
             </>
           ) : (<>
           <div className="space-y-2">
-            <label className="text-xs font-bold text-slate-400 uppercase tracking-widest ml-1">Category</label>
+            <label className="text-xs font-bold text-slate-400 uppercase tracking-widest ml-1">Expense Account</label>
             <select 
               required
               value={formData.category}

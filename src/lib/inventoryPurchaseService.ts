@@ -16,8 +16,7 @@ import {
 } from './inventory';
 import {
   dishModeOf, isIngredient, parseRecipe, purchasedStock, serializeRecipe,
-  type DishMode,
-} from './recipes';
+  type DishMode, READY_MADE_CATEGORY } from './recipes';
 import { MENU_DISHES } from './menuData';
 
 const MENU_CATEGORY = new Map(MENU_DISHES.map(d => [d.name, d.category]));
@@ -341,8 +340,9 @@ export const setDishMode = async (params: {
 };
 
 export const isReadyMadeDish = (product: any): boolean =>
-  !!product && MENU_CATEGORY.has(product.name)
-  && dishModeOf(MENU_CATEGORY.get(product.name), product.brand) === 'purchased';
+  !!product && (product.category === READY_MADE_CATEGORY
+    || (MENU_CATEGORY.has(product.name)
+      && dishModeOf(MENU_CATEGORY.get(product.name), product.brand) === 'purchased'));
 
 /** Selectable inventory items for purchase forms: ingredients + ready-made. */
 export const inventoryItemOptions = (products: any[]) => [

@@ -12,6 +12,8 @@
 // 2.5kg = 2xFull + Half, other custom decimals pro-rata on the Full recipe.
 
 export const INGREDIENT_CATEGORY = 'Ingredient';
+/** Ready-made items created via Chart of Accounts (not menu dishes). */
+export const READY_MADE_CATEGORY = 'Ready-made Product';
 export const RECIPE_BRAND_PREFIX = 'recipe:v1:';
 
 export type RecipeSizeKind = 'half' | 'full' | 'kg' | 'regular';

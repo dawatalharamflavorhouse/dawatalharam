@@ -12,6 +12,8 @@ import {
   type AccountingData,
 } from '../lib/accounting';
 import { ingredientValue, isIngredient, purchasedStock, purchasedValue } from '../lib/recipes';
+import { useCoa } from '../hooks/useCoa';
+import { accountBalances, reportSection } from '../lib/coa';
 
 // Accrual-basis, QBO-style reports. Revenue/COGS on sale date, expenses on
 // bill/expense date, purchases capitalised to inventory, receipts/payments
@@ -48,6 +50,7 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
 
 const Reports: React.FC = () => {
   const { shopId } = useAuth();
+  const coa = useCoa(shopId);
   const [tab, setTab] = useState<ReportTab>('pl');
   const [range, setRange] = useState({
     start: format(subDays(new Date(), 29), 'yyyy-MM-dd'),
@@ -99,6 +102,13 @@ const Reports: React.FC = () => {
       .sort((a: any, b: any) => (a.name || '').localeCompare(b.name || '')) : []),
     [data],
   );
+  const coaBalances = useMemo(
+    () => (data ? accountBalances(data, coa, start, end) : {} as Record<string, number>),
+    [data, coa, start, end],
+  );
+  // Custom (non-system) balance-sheet accounts from the Chart of Accounts.
+  const customBsAccounts = (section: string) => coa.accounts.filter(a =>
+    a.active && !a.system && reportSection(a.type) === section);
   const ingredientRows = useMemo(
     () => (data ? data.products.filter(isIngredient)
       .sort((a: any, b: any) => (a.name || '').localeCompare(b.name || '')) : []),
@@ -274,15 +284,17 @@ const Reports: React.FC = () => {
         <Section title={`Profit & Loss · ${range.start} to ${range.end}`}>
           <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Income</p>
           {pl.revenueByCategory.map(r => <Row key={r.category} label={r.category} amount={r.amount} indent />)}
-          <Row label="Total Revenue" amount={pl.totalRevenue} bold />
-          <Row label="Cost of Goods Sold (recipe cost, weighted average)" amount={pl.cogs} negative />
+          <Row label="Total Income" amount={pl.totalRevenue} bold />
+          <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Cost of Goods Sold</p>
+          <Row label="COGS - Food (recipe / ready-made cost, weighted average)" amount={pl.cogs} indent negative />
+          <Row label="Total Cost of Goods Sold" amount={pl.cogs} bold negative />
           <Row label="Gross Profit" amount={pl.grossProfit} bold />
           <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Expenses (bill/expense date)</p>
           {pl.expensesByCategory.length === 0 && <Row label="No expenses in range" amount={0} indent />}
           {pl.expensesByCategory.map(r => <Row key={r.category} label={r.category} amount={r.amount} indent negative />)}
           <Row label="Total Expenses" amount={pl.totalExpenses} bold negative />
           <div className="flex justify-between items-center py-4 bg-slate-50 rounded-xl px-4 mt-3">
-            <span className="text-base font-extrabold text-slate-900">Net Profit</span>
+            <span className="text-base font-extrabold text-slate-900">Net Income</span>
             <span className={cn('text-xl font-black', pl.netProfit >= 0 ? 'text-violet-600' : 'text-rose-600')}>
               {formatCurrency(pl.netProfit)}
             </span>
@@ -295,17 +307,36 @@ const Reports: React.FC = () => {
         <div className="space-y-6">
           <Section title={`Balance Sheet · as of ${range.end}`}>
             <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Assets</p>
+            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Current Assets</p>
             {bs.cashAndBank.map(r => <Row key={r.name} label={r.name} amount={r.balance} indent />)}
             <Row label="Total Cash & Bank" amount={bs.totalCashAndBank} bold />
             <Row label="Accounts Receivable (customer udhaar)" amount={bs.accountsReceivable} indent />
             <Row label="Inventory - Ingredients (weighted average)" amount={bs.inventoryIngredients} indent />
             <Row label="Inventory - Ready-made Products (weighted average)" amount={bs.inventoryReadyMade} indent />
             <Row label="Total Inventory" amount={bs.inventory} bold />
+            {customBsAccounts('Current Assets').map(a =>
+              <Row key={a.id} label={a.name} amount={coaBalances[a.id] || 0} indent />)}
+            <Row label="Total Current Assets" amount={bs.totalAssets} bold />
+            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Fixed Assets</p>
+            {customBsAccounts('Fixed Assets').length === 0
+              ? <Row label="No fixed asset accounts" amount={0} indent />
+              : customBsAccounts('Fixed Assets').map(a =>
+                <Row key={a.id} label={a.name} amount={coaBalances[a.id] || 0} indent />)}
             <Row label="Total Assets" amount={bs.totalAssets} bold />
             <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Liabilities</p>
+            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Current Liabilities</p>
             <Row label="Accounts Payable (open bills)" amount={bs.accountsPayable} indent />
+            {customBsAccounts('Current Liabilities').map(a =>
+              <Row key={a.id} label={a.name} amount={coaBalances[a.id] || 0} indent />)}
+            <Row label="Total Current Liabilities" amount={bs.totalLiabilities} bold />
+            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Long-term Liabilities</p>
+            {customBsAccounts('Long-term Liabilities').length === 0
+              ? <Row label="No long-term liability accounts" amount={0} indent />
+              : customBsAccounts('Long-term Liabilities').map(a =>
+                <Row key={a.id} label={a.name} amount={coaBalances[a.id] || 0} indent />)}
             <Row label="Total Liabilities" amount={bs.totalLiabilities} bold />
             <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Equity</p>
+            <Row label="Owner Capital" amount={coaBalances['owner-capital'] || 0} indent />
             <Row label="Opening Balance Equity (balancing figure)" amount={bs.openingBalanceEquity} indent />
             <Row label="Retained Earnings (cumulative net profit)" amount={bs.retainedEarnings} indent />
             <Row label="Total Equity" amount={bs.totalEquity} bold />
@@ -336,7 +367,9 @@ const Reports: React.FC = () => {
           <Row label="Inventory purchases paid (ingredients + ready-made)" amount={cf.inventoryPurchasesPaid} indent negative />
           <Row label="Other payouts" amount={cf.otherPayouts} indent negative />
           {cf.reversalsNet !== 0 && <Row label="Reversals / adjustments (net)" amount={cf.reversalsNet} indent />}
-          <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Financing</p>
+          <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Investing Activities</p>
+          <Row label="Fixed asset purchases / sales" amount={0} indent />
+          <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-5 mb-1">Financing Activities</p>
           <Row label="Opening balances / capital in" amount={cf.openingBalancesIn} indent />
           <Row label="Net Change in Cash & Bank" amount={cf.netChange} bold />
           <Row label="Opening Cash & Bank" amount={cf.openingCash} />

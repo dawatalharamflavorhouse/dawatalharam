@@ -435,7 +435,7 @@ const BillsPanel: React.FC<{
               ) : (
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={labelCls}>Category</label>
+                  <label className={labelCls}>Expense Account</label>
                   <select className={inputCls} value={form.category}
                     onChange={e => setForm({ ...form, category: e.target.value })}>
                     {categories.map(c => <option key={c} value={c}>{c}</option>)}

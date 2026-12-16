@@ -24,6 +24,7 @@ import Settings from './pages/Settings';
 import Transfers from './pages/Transfers';
 import ManageCash from './pages/ManageCash';
 import Recipes from './pages/Recipes';
+import ChartOfAccounts from './pages/ChartOfAccounts';
 
 const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return (
@@ -102,6 +103,12 @@ function App() {
               </ProtectedRoute>
             } />
             
+            <Route path="/chart-of-accounts" element={
+              <ProtectedRoute requiredRole="admin">
+                <Layout><ChartOfAccounts /></Layout>
+              </ProtectedRoute>
+            } />
+
             <Route path="/expenses" element={
               <ProtectedRoute>
                 <Layout><Expenses /></Layout>
