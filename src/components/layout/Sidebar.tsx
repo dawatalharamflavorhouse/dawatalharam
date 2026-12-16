@@ -102,7 +102,7 @@ const Sidebar: React.FC = () => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const navigate = useNavigate();
 
-  const shopName = settings?.shopName || 'VapeTrax';
+  const shopName = settings?.shopName || 'Dawat Al-Haram – Flavour House';
   const shopLogo = settings?.shopLogo;
 
   const connectivityConfig = {
@@ -170,7 +170,7 @@ const Sidebar: React.FC = () => {
                   {shopLogo ? (
                     <img src={shopLogo} alt="Logo" className="w-full h-full object-contain" />
                   ) : (
-                    <img src="/icon.png" alt="VapeTrax" className="w-full h-full object-contain" />
+                    <img src="/icon.png" alt="Dawat Al-Haram – Flavour House" className="w-full h-full object-contain" />
                   )}
                 </div>
                 <span className="text-lg font-bold text-slate-900 tracking-tight">{shopName}</span>
@@ -191,7 +191,7 @@ const Sidebar: React.FC = () => {
                   {shopLogo ? (
                     <img src={shopLogo} alt="Logo" className="w-full h-full object-contain" />
                   ) : (
-                    <img src="/icon.png" alt="VapeTrax" className="w-full h-full object-contain" />
+                    <img src="/icon.png" alt="Dawat Al-Haram – Flavour House" className="w-full h-full object-contain" />
                   )}
                 </div>
               </div>

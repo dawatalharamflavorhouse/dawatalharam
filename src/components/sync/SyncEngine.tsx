@@ -454,7 +454,7 @@ const downloadJson = (items: SyncOperation[], label: string) => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `vapetrax_${label}_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+  a.download = `dawat_al_haram_${label}_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

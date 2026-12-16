@@ -120,7 +120,7 @@ export const seedSampleData = async (shopId: string) => {
   // ─── 7. Shop Settings ───────────────────────────────────────────
   await supabase.from('settings').upsert({
     id: shopId,
-    shopName: 'My VapeTrax Shop',
+    shopName: 'Dawat Al-Haram – Flavour House',
     shopAddress: '123 Main Street, City',
     shopPhone: '0300-1234567',
     shopEmail: '',

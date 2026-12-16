@@ -79,16 +79,16 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
         {/* Logo Section */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-xl bg-white shadow-sm border border-slate-200 mb-6 p-2">
-            <img src="/icon.png" alt="VapeTrax Logo" className="w-full h-full object-contain" />
+            <img src="/icon.png" alt="Dawat Al-Haram – Flavour House Logo" className="w-full h-full object-contain" />
           </div>
           <h1 className="text-2xl font-semibold text-slate-900 tracking-tight mb-2">
-            {view === 'login' && 'Sign in to VapeTrax'}
+            {view === 'login' && 'Sign in to Dawat Al-Haram – Flavour House'}
             {view === 'signup' && 'Create your account'}
             {view === 'reset' && 'Reset your password'}
           </h1>
           <p className="text-slate-500 text-sm">
             {view === 'login' && 'Welcome back! Please enter your details.'}
-            {view === 'signup' && 'Start managing your retail business today.'}
+            {view === 'signup' && 'Start managing your restaurant today.'}
             {view === 'reset' && 'We\'ll email you instructions to reset your password.'}
           </p>
         </div>

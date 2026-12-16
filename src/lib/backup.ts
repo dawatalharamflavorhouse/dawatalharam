@@ -123,7 +123,7 @@ export const exportBackup = async (shopId: string): Promise<void> => {
   const a = document.createElement('a');
   a.href = url;
   const dateStr = new Date().toISOString().split('T')[0];
-  a.download = `vapetrax_backup_${dateStr}.json`;
+  a.download = `dawat_al_haram_backup_${dateStr}.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

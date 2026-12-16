@@ -91,7 +91,7 @@ const DetailedReports: React.FC = () => {
     })));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Report");
-    const filename = `VapeTrax_${reportType}_Report_${generated?.startStr ?? dateRange.start}_to_${generated?.endStr ?? dateRange.end}.xlsx`;
+    const filename = `Dawat_Al_Haram_${reportType}_Report_${generated?.startStr ?? dateRange.start}_to_${generated?.endStr ?? dateRange.end}.xlsx`;
     XLSX.writeFile(wb, filename);
   };
 

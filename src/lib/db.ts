@@ -179,7 +179,7 @@ const showReloadRequired = () => {
 
   const text = document.createElement('p');
   text.textContent =
-    'A newer version of VapeTrax was opened on this device. This window has stopped saving so it cannot ' +
+    'A newer version of Dawat Al-Haram – Flavour House was opened on this device. This window has stopped saving so it cannot ' +
     'damage your data. Your cart and unsynced sales are kept. Reload to continue.';
   text.style.cssText = 'margin:0 0 20px;font-size:14px;line-height:1.5;color:#475569;';
 

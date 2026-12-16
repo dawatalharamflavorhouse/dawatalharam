@@ -36,9 +36,9 @@ export default defineConfig(({ mode }) => {
         registerType: 'prompt',
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'mask-icon.svg', 'icon.png'],
         manifest: {
-          name: 'VapeTrax POS',
-          short_name: 'VapeTrax',
-          description: 'Premium Vape Shop Management System',
+          name: 'Dawat Al-Haram – Flavour House',
+          short_name: 'Dawat Al-Haram',
+          description: 'Dawat Al-Haram – Flavour House Restaurant POS',
           theme_color: '#8b5cf6',
           background_color: '#f3f4f9',
           display: 'standalone',
