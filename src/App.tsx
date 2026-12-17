@@ -70,7 +70,7 @@ function App() {
               </ProtectedRoute>
             } />
             {/* Removed vape-shop sections (Talha, 2026-12-17): inventory is
-                managed via Chart of Accounts / Recipes / Bills & Expenses.
+                managed via Chart of Accounts / Recipes / Expenses.
                 Old links redirect; underlying data and inventory_logs
                 writes are kept for audit. */}
             <Route path="/stock" element={<Navigate to="/chart-of-accounts" replace />} />

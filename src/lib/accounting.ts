@@ -6,10 +6,11 @@
 // ingredient purchases capitalised to inventory (not expense), receipts and
 // payments only move cash/bank and AR/AP.
 
-import { ageingBucket, isInventoryPurchaseRow, parseBillData, toBill } from './bills';
+import { ageingBucket, expenseCategoryBreakdown, parseBillData, toBill } from './bills';
 import { READY_MADE_CATEGORY, dishModeOf, ingredientValue, isIngredient, purchasedValue } from './recipes';
 import { MENU_DISHES } from './menuData';
-import { INVENTORY_PURCHASE_CATEGORY, INVENTORY_PURCHASE_PREFIX } from './inventory';
+import { INVENTORY_PURCHASE_CATEGORY, INVENTORY_PURCHASE_PREFIX, parseInventoryPurchase, purchaseLinesTotal } from './inventory';
+import { categoryLinesTotal } from './categoryLines';
 
 const MENU_DISH_CATEGORY = new Map(MENU_DISHES.map(d => [d.name, d.category]));
 
@@ -85,12 +86,13 @@ export const profitAndLoss = (
   for (const expense of data.expenses) {
     // Bills and immediate expenses both live here; each row is recognised
     // once on its date. Bill payments are finance payouts, not expenses.
-    // Inventory purchases are capitalised to inventory, never P&L expense.
-    if (isInventoryPurchaseRow(expense)) continue;
+    // Item (inventory purchase) lines are capitalised, never P&L expense;
+    // Category details lines split across expense accounts.
     if (!inRange(dateOf(expense.expenseDate), start, end)) continue;
-    totalExpenses += num(expense.amount);
-    const category = expense.category || 'Miscellaneous';
-    expenseMap.set(category, (expenseMap.get(category) || 0) + num(expense.amount));
+    for (const line of expenseCategoryBreakdown(expense)) {
+      totalExpenses += num(line.amount);
+      expenseMap.set(line.category, (expenseMap.get(line.category) || 0) + num(line.amount));
+    }
   }
   const byAmountDesc = (m: Map<string, number>) =>
     [...m.entries()].map(([category, amount]) => ({ category, amount: money(amount) }))
@@ -239,7 +241,13 @@ export const cashFlow = (data: AccountingData, start: Date, end: Date): CashFlow
     else if (tx.type === 'creditPayment') creditPaymentsReceived += signed;
     else if (tx.type === 'expense'
       && (tx.category === INVENTORY_PURCHASE_CATEGORY || description.startsWith(INVENTORY_PURCHASE_PREFIX))) {
-      ingredientPurchasesPaid += -signed;
+      // Mixed transaction: item portion = inventory purchases paid,
+      // category portion = expenses paid. Pure purchase: all inventory.
+      const purchase = parseInventoryPurchase(description);
+      const itemPart = purchase ? purchaseLinesTotal(purchase.lines) : -signed;
+      const categoryPart = purchase?.categoryLines ? categoryLinesTotal(purchase.categoryLines) : 0;
+      ingredientPurchasesPaid += Math.min(-signed, itemPart);
+      expensesPaid += Math.max(0, Math.min(-signed - itemPart, categoryPart));
     }
     else if (tx.type === 'expense') expensesPaid += -signed;
     else if (tx.type === 'payout' && description.startsWith('Inventory purchase')) ingredientPurchasesPaid += -signed;

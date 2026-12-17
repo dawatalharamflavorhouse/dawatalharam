@@ -13,6 +13,7 @@
 // excludes them (see lib/accounting.ts).
 
 import { roundMoney, weightedAverageCost } from './recipes';
+import { cleanCategoryLines, type CategoryLine } from './categoryLines';
 
 export const INVENTORY_PURCHASE_PREFIX = 'invpurchase:v1:';
 export const INVENTORY_PURCHASE_CATEGORY = 'Inventory Purchase';
@@ -38,6 +39,11 @@ export interface InventoryPurchaseData {
   vendor: string;
   description: string;
   lines: InventoryPurchaseLine[];
+  /** QBO Category details lines on the same transaction (P&L expense);
+   *  item lines stay capitalised. Total = items + category lines. */
+  categoryLines?: CategoryLine[];
+  paymentMethod?: string;
+  refNo?: string;
 }
 
 const cleanLine = (row: any): InventoryPurchaseLine | null => {
@@ -75,10 +81,14 @@ export const parseInventoryPurchase = (description: unknown): InventoryPurchaseD
   if (typeof description !== 'string' || !description.startsWith(INVENTORY_PURCHASE_PREFIX)) return null;
   try {
     const parsed = JSON.parse(description.slice(INVENTORY_PURCHASE_PREFIX.length));
+    const categoryLines = cleanCategoryLines(parsed?.categoryLines);
     return {
       vendor: String(parsed?.vendor || ''),
       description: String(parsed?.description || ''),
       lines: cleanPurchaseLines(parsed?.lines),
+      ...(categoryLines.length ? { categoryLines } : {}),
+      ...(parsed?.paymentMethod ? { paymentMethod: String(parsed.paymentMethod) } : {}),
+      ...(parsed?.refNo ? { refNo: String(parsed.refNo) } : {}),
     };
   } catch {
     return null;

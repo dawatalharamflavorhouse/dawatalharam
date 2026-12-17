@@ -120,7 +120,7 @@ const Sidebar: React.FC = () => {
     { name: 'Recipes', path: '/recipes', icon: ChefHat, roles: ['admin'] },
     { name: 'Chart of Accounts', path: '/chart-of-accounts', icon: BookOpen, roles: ['admin'] },
     { name: 'Inventory Items', path: '/inventory-items', icon: Boxes, roles: ['admin'] },
-    { name: 'Bills & Expenses', path: '/expenses', icon: DollarSign, roles: ['admin', 'cashier'] },
+    { name: 'Expenses', path: '/expenses', icon: DollarSign, roles: ['admin', 'cashier'] },
     { name: 'Credit / Customers', path: '/customers', icon: Users, roles: ['admin', 'cashier'] },
   ];
 

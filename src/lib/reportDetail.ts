@@ -7,8 +7,9 @@
 
 import { accountLedger, itemLedger, type LedgerData, type LedgerEntry } from './ledger';
 import { accountById, linkForItem, type CoaDocument } from './coa';
-import { isInventoryPurchaseRow, parseBillData, toBill } from './bills';
-import { INVENTORY_PURCHASE_CATEGORY, INVENTORY_PURCHASE_PREFIX } from './inventory';
+import { expenseCategoryBreakdown, expenseMemo, expensePayee, parseBillData, toBill } from './bills';
+import { INVENTORY_PURCHASE_CATEGORY, INVENTORY_PURCHASE_PREFIX, parseInventoryPurchase, purchaseLinesTotal } from './inventory';
+import { categoryLinesTotal } from './categoryLines';
 import { isIngredient, roundMoney } from './recipes';
 import { readyMadeProducts, saleCogs } from './accounting';
 
@@ -84,15 +85,16 @@ const netIncomeEntries = (data: LedgerData): Raw[] => {
     }));
   }
   for (const expense of data.expenses || []) {
-    if (isInventoryPurchaseRow(expense)) continue;
     const bill = parseBillData(expense.description);
-    entries.push(raw({
-      date: dateStr(expense.expenseDate || expense.createdAt),
-      type: bill ? 'Bill' : 'Expense',
-      description: `${expense.category || 'Miscellaneous'}${bill ? ` — ${bill.vendor}` : ''}`,
-      debit: Number(expense.amount) || 0,
-      name: bill?.vendor || '', reference: ref(expense.id),
-    }));
+    for (const line of expenseCategoryBreakdown(expense)) {
+      entries.push(raw({
+        date: dateStr(expense.expenseDate || expense.createdAt),
+        type: bill ? 'Bill' : 'Expense',
+        description: `${line.category}${expensePayee(expense) ? ` — ${expensePayee(expense)}` : ''}`,
+        debit: Number(line.amount) || 0,
+        name: expensePayee(expense), reference: ref(expense.id),
+      }));
+    }
   }
   return entries;
 };
@@ -116,12 +118,34 @@ const cashflowEntries = (data: LedgerData, line: string): Raw[] => {
     else if (tx.type === 'opening') bucket = 'openingIn';
     else if (tx.type === 'transferIn' || tx.type === 'transferOut') bucket = '';
     else bucket = 'reversals';
+    // Mixed paid expense splits across inventoryPurchases / expensesPaid
+    // exactly as in accounting.cashFlow, so detail ties to the line.
+    const purchase = tx.type === 'expense' ? parseInventoryPurchase(description) : null;
+    if (purchase?.categoryLines?.length) {
+      const itemPart = Math.min(amount, purchaseLinesTotal(purchase.lines));
+      const categoryPart = Math.max(0, Math.min(amount - itemPart, categoryLinesTotal(purchase.categoryLines)));
+      const parts: Array<[string, number, string]> = [
+        ['inventoryPurchases', itemPart, `Inventory purchase — ${purchase.vendor}`],
+        ['expensesPaid', categoryPart, `Expense — ${purchase.vendor}`],
+      ];
+      for (const [partBucket, partAmount, partDesc] of parts) {
+        if (partBucket !== line || partAmount <= 0) continue;
+        entries.push(raw({
+          date: dateStr(tx.occurredAt), type: 'Expense',
+          description: partDesc, debit: 0, credit: partAmount,
+          name: purchase.vendor, reference: ref(tx.id),
+        }));
+      }
+      continue;
+    }
     if (bucket !== line) continue;
     // Cash-flow lines are shown signed (in positive, out negative) in the
     // statement; detail keeps debit = cash in, credit = cash out.
     entries.push(raw({
       date: dateStr(tx.occurredAt), type: String(tx.type || 'Transaction'),
-      description: description || line,
+      description: description.startsWith(INVENTORY_PURCHASE_PREFIX)
+        ? `Inventory purchase — ${parseInventoryPurchase(description)?.vendor || ''}`
+        : (description || line),
       debit: tx.direction === 'in' ? amount : 0,
       credit: tx.direction === 'out' ? amount : 0,
       reference: ref(tx.id),
@@ -243,17 +267,17 @@ export const reportDetail = (
       title = target.category;
       subtitle = 'Expenses (accrual: bill/expense date)';
       for (const expense of data.expenses || []) {
-        if (isInventoryPurchaseRow(expense)) continue;
-        if ((expense.category || 'Miscellaneous') !== target.category) continue;
         const bill = parseBillData(expense.description);
-        all.push(raw({
-          date: dateStr(expense.expenseDate || expense.createdAt),
-          type: bill ? 'Bill' : 'Expense',
-          description: bill ? (bill.description || target.category)
-            : String(expense.description || target.category),
-          debit: Number(expense.amount) || 0,
-          name: bill?.vendor || expense.vendor || '', reference: ref(expense.id),
-        }));
+        for (const line of expenseCategoryBreakdown(expense)) {
+          if (line.category !== target.category) continue;
+          all.push(raw({
+            date: dateStr(expense.expenseDate || expense.createdAt),
+            type: bill ? 'Bill' : 'Expense',
+            description: line.description || expenseMemo(expense) || target.category,
+            debit: Number(line.amount) || 0,
+            name: expensePayee(expense) || expense.vendor || '', reference: ref(expense.id),
+          }));
+        }
       }
       break;
     }

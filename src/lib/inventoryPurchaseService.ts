@@ -9,6 +9,7 @@ import {
   deleteExpenseWithAccount, recordExpenseWithAccount, type ActorMeta,
 } from './financeAccounts';
 import { serializeBill, parseBillData } from './bills';
+import { categoryLinesTotal, cleanCategoryLines, type CategoryLine } from './categoryLines';
 import {
   INVENTORY_PURCHASE_CATEGORY, applyPurchase, parseInventoryPurchase,
   purchaseLinesTotal, purchaseSummary, reversePurchase,
@@ -76,6 +77,12 @@ export const recordInventoryPurchase = async (params: {
   dueDate?: string;
   lines: PurchaseInputLine[];
   payment: PurchasePayment;
+  /** QBO Category details lines on the same transaction (P&L expense). */
+  categoryLines?: CategoryLine[];
+  billNo?: string;
+  terms?: string;
+  paymentMethod?: string;
+  refNo?: string;
 }): Promise<RecordedPurchase> => {
   const { shopId, actor } = params;
   // Merge duplicate items into one line (weighted rate).
@@ -113,7 +120,8 @@ export const recordInventoryPurchase = async (params: {
       newWac: applied.newWac,
     });
   }
-  const total = purchaseLinesTotal(lines);
+  const categoryLines = cleanCategoryLines(params.categoryLines);
+  const total = purchaseLinesTotal(lines) + categoryLinesTotal(categoryLines);
   if (!(total > 0) || Math.abs(total - Math.round(total)) > 0.01) {
     throw new Error(`Purchase total must be whole rupees above 0 (currently Rs ${total}). Adjust quantity/rate.`);
   }
@@ -128,8 +136,13 @@ export const recordInventoryPurchase = async (params: {
   if (params.payment.kind === 'paid') {
     const result = await recordExpenseWithAccount({
       shopId,
-      category: INVENTORY_PURCHASE_CATEGORY,
-      description: serializeInventoryPurchase({ vendor, description, lines }),
+      category: categoryLines[0]?.category || INVENTORY_PURCHASE_CATEGORY,
+      description: serializeInventoryPurchase({
+        vendor, description, lines,
+        ...(categoryLines.length ? { categoryLines } : {}),
+        ...(params.paymentMethod ? { paymentMethod: params.paymentMethod } : {}),
+        ...(params.refNo ? { refNo: params.refNo } : {}),
+      }),
       amount: totalWhole,
       expenseDate: dateIso,
       accountId: params.payment.accountId,
@@ -141,7 +154,7 @@ export const recordInventoryPurchase = async (params: {
     const row: ExpenseRow = {
       id: crypto.randomUUID(),
       shopId,
-      category: INVENTORY_PURCHASE_CATEGORY,
+      category: categoryLines[0]?.category || INVENTORY_PURCHASE_CATEGORY,
       description: serializeBill({
         vendor,
         dueDate: params.dueDate || params.date,
@@ -149,6 +162,9 @@ export const recordInventoryPurchase = async (params: {
         payments: [],
         kind: 'inventory',
         purchaseLines: lines,
+        ...(categoryLines.length ? { categoryLines } : {}),
+        ...(params.billNo ? { billNo: params.billNo } : {}),
+        ...(params.terms ? { terms: params.terms } : {}),
       }),
       amount: totalWhole,
       expenseDate: dateIso,
@@ -376,6 +392,9 @@ export const adjustInventoryBill = async (params: {
   date: string;
   dueDate?: string;
   lines: PurchaseInputLine[];
+  categoryLines?: CategoryLine[];
+  billNo?: string;
+  terms?: string;
 }): Promise<{ total: number }> => {
   const { shopId, actor, expense } = params;
   const billData = parseBillData(expense.description);
@@ -396,8 +415,12 @@ export const adjustInventoryBill = async (params: {
     cur.amount += line.qty * line.rate;
     merged.set(line.productId, cur);
   }
-  if (merged.size === 0) throw new Error('Add at least one inventory item to the purchase.');
-  const newTotalRaw = [...merged.values()].reduce((a, l) => a + l.amount, 0);
+  const categoryLines = cleanCategoryLines(params.categoryLines);
+  if (merged.size === 0 && categoryLines.length === 0) {
+    throw new Error('Add at least one category or inventory item line.');
+  }
+  const newTotalRaw = [...merged.values()].reduce((a, l) => a + l.amount, 0)
+    + categoryLinesTotal(categoryLines);
   if (!(newTotalRaw > 0) || Math.abs(newTotalRaw - Math.round(newTotalRaw)) > 0.01) {
     throw new Error(`Purchase total must be whole rupees above 0 (currently Rs ${newTotalRaw}).`);
   }
@@ -489,12 +512,18 @@ export const adjustInventoryBill = async (params: {
     const updatedData = {
       ...billData, vendor, description,
       dueDate: params.dueDate || billData.dueDate,
-      purchaseLines: newLines,
+      ...(newLines.length
+        ? { kind: 'inventory' as const, purchaseLines: newLines }
+        : { kind: undefined, purchaseLines: undefined }),
+      ...(categoryLines.length ? { categoryLines } : { categoryLines: undefined }),
+      billNo: params.billNo ?? billData.billNo,
+      terms: params.terms ?? billData.terms,
     };
     const now = new Date().toISOString();
     const { error } = await supabase.from('expenses')
       .update({
         amount: newTotal, expenseDate: dateIso,
+        category: categoryLines[0]?.category || INVENTORY_PURCHASE_CATEGORY,
         description: serializeBill(updatedData), updatedAt: now,
       })
       .eq('id', expense.id);
@@ -503,27 +532,37 @@ export const adjustInventoryBill = async (params: {
     if (local) {
       await db.expenses.put({
         ...local, amount: newTotal, expenseDate: dateIso,
+        category: categoryLines[0]?.category || INVENTORY_PURCHASE_CATEGORY,
         description: serializeBill(updatedData), updatedAt: now,
       });
     }
     return { total: newTotal };
   }
 
-  // Lines unchanged: metadata-only edit.
+  // Item lines unchanged: metadata / category-lines edit (total may move).
   const updatedData = {
     ...billData, vendor, description,
     dueDate: params.dueDate || billData.dueDate,
+    ...(categoryLines.length ? { categoryLines } : { categoryLines: undefined }),
+    billNo: params.billNo ?? billData.billNo,
+    terms: params.terms ?? billData.terms,
   };
   const now = new Date().toISOString();
   const { error } = await supabase.from('expenses')
-    .update({ expenseDate: dateIso, description: serializeBill(updatedData), updatedAt: now })
+    .update({
+      amount: newTotal, expenseDate: dateIso,
+      category: categoryLines[0]?.category || INVENTORY_PURCHASE_CATEGORY,
+      description: serializeBill(updatedData), updatedAt: now,
+    })
     .eq('id', expense.id);
   if (error) throw new Error(error.message);
   const local = await db.expenses.get(expense.id);
   if (local) {
     await db.expenses.put({
-      ...local, expenseDate: dateIso, description: serializeBill(updatedData), updatedAt: now,
+      ...local, amount: newTotal, expenseDate: dateIso,
+      category: categoryLines[0]?.category || INVENTORY_PURCHASE_CATEGORY,
+      description: serializeBill(updatedData), updatedAt: now,
     });
   }
-  return { total: Number(expense.amount) || newTotal };
+  return { total: newTotal };
 };

@@ -12,9 +12,13 @@
 // cash/bank account, so balances move through the existing ledger.
 
 import {
-  cleanPurchaseLines, isInventoryPurchaseExpense,
+  cleanPurchaseLines, isInventoryPurchaseExpense, parseInventoryPurchase,
   type InventoryPurchaseLine,
 } from './inventory';
+import {
+  categoryLinesTotal, cleanCategoryLines, parseExpenseTxn,
+  type CategoryLine,
+} from './categoryLines';
 
 export const BILL_PREFIX = 'bill:v1:';
 
@@ -42,6 +46,13 @@ export interface BillData {
   kind?: 'expense' | 'inventory';
   /** Inventory purchase lines (kind === 'inventory'). */
   purchaseLines?: InventoryPurchaseLine[];
+  /** QBO Category details lines (P&L expense split). A bill may carry both
+   *  category lines and item lines; total = category + items. */
+  categoryLines?: CategoryLine[];
+  /** Supplier bill number / reference (QBO "Bill no."). */
+  billNo?: string;
+  /** Payment terms label, e.g. 'Net 30' (due date derived from bill date). */
+  terms?: string;
 }
 
 export interface Bill {
@@ -82,6 +93,7 @@ export const parseBillData = (description: unknown): BillData | null => {
           }))
       : [];
     const purchaseLines = cleanPurchaseLines(parsed?.purchaseLines);
+    const categoryLines = cleanCategoryLines(parsed?.categoryLines);
     return {
       vendor: String(parsed?.vendor || ''),
       dueDate: String(parsed?.dueDate || ''),
@@ -89,6 +101,9 @@ export const parseBillData = (description: unknown): BillData | null => {
       payments,
       ...(parsed?.kind === 'inventory' ? { kind: 'inventory' as const } : {}),
       ...(purchaseLines.length ? { purchaseLines } : {}),
+      ...(categoryLines.length ? { categoryLines } : {}),
+      ...(parsed?.billNo ? { billNo: String(parsed.billNo) } : {}),
+      ...(parsed?.terms ? { terms: String(parsed.terms) } : {}),
     };
   } catch {
     return null;
@@ -152,3 +167,67 @@ export const isInventoryPurchaseRow = (expense: { description?: string | null })
   const data = parseBillData(expense?.description);
   return data?.kind === 'inventory';
 };
+
+/**
+ * P&L expense split for one expenses-table row, by category account.
+ * - Bill / expense with Category details lines: those lines exactly.
+ * - Inventory purchase (item lines only): [] — capitalised, never P&L.
+ * - Mixed transaction: only the category lines hit P&L.
+ * - Legacy single-category row: one line for the full amount.
+ */
+export const expenseCategoryBreakdown = (expense: any): CategoryLine[] => {
+  const bill = parseBillData(expense?.description);
+  if (bill) {
+    if (bill.categoryLines?.length) return bill.categoryLines;
+    if (bill.kind === 'inventory') return [];
+    return [{
+      category: expense.category || 'Miscellaneous',
+      description: bill.description || '',
+      amount: Number(expense.amount) || 0,
+    }];
+  }
+  const purchase = parseInventoryPurchase(expense?.description);
+  if (purchase) return purchase.categoryLines || [];
+  const txn = parseExpenseTxn(expense?.description);
+  if (txn?.categoryLines.length) return txn.categoryLines;
+  return [{
+    category: expense?.category || 'Miscellaneous',
+    description: txn ? txn.memo : String(expense?.description || ''),
+    amount: Number(expense?.amount) || 0,
+  }];
+};
+
+/** Human memo/description for display (never raw JSON). */
+export const expenseMemo = (expense: any): string => {
+  const bill = parseBillData(expense?.description);
+  if (bill) return bill.description || '';
+  const purchase = parseInventoryPurchase(expense?.description);
+  if (purchase) return purchase.description || '';
+  const txn = parseExpenseTxn(expense?.description);
+  if (txn) return txn.memo || '';
+  return String(expense?.description || '');
+};
+
+/** Payee/vendor for display. */
+export const expensePayee = (expense: any): string => {
+  const bill = parseBillData(expense?.description);
+  if (bill) return bill.vendor || '';
+  const purchase = parseInventoryPurchase(expense?.description);
+  if (purchase) return purchase.vendor || '';
+  const txn = parseExpenseTxn(expense?.description);
+  return txn?.payee || '';
+};
+
+/** Category label for lists: single account, or "Split (n accounts)". */
+export const expenseCategoryLabel = (expense: any): string => {
+  const lines = expenseCategoryBreakdown(expense);
+  const cats = [...new Set(lines.map(l => l.category))];
+  if (cats.length === 0) return 'Inventory Purchase';
+  if (cats.length === 1) {
+    const hasItems = isInventoryPurchaseRow(expense);
+    return hasItems ? `${cats[0]} + Inventory` : cats[0];
+  }
+  return `Split (${cats.length} accounts)`;
+};
+
+export { categoryLinesTotal };

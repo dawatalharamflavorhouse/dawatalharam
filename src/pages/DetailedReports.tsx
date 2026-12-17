@@ -21,7 +21,7 @@ import * as XLSX from 'xlsx';
 import { toDisplayDate } from '../lib/dates';
 import { getSalesCogs } from '../lib/finance';
 import { ingredientValue, isIngredient } from '../lib/recipes';
-import { isInventoryPurchaseRow, parseBillData } from '../lib/bills';
+import { expenseCategoryBreakdown, parseBillData } from '../lib/bills';
 import { parseInventoryPurchase, purchaseSummary } from '../lib/inventory';
 
 // Reports read exactly the chosen dates, page by page, with no fixed window.
@@ -214,7 +214,6 @@ const DetailedReports: React.FC = () => {
           return isWithinInterval(d, { start: startDate, end: endDate });
         });
         const filteredExpenses = expenses.filter(e => {
-          if (isInventoryPurchaseRow(e)) return false;
           const d = e.expenseDate?.toDate ? e.expenseDate.toDate() : new Date(e.expenseDate);
           return isWithinInterval(d, { start: startDate, end: endDate });
         });
@@ -225,7 +224,7 @@ const DetailedReports: React.FC = () => {
           return acc + (s.totalCOGS ?? getSalesCogs([s], products));
         }, 0);
 
-        const totalExpensesAmt = filteredExpenses.reduce((acc, e) => acc + (e.amount || 0), 0);
+        const totalExpensesAmt = filteredExpenses.reduce((acc, e) => acc + expenseCategoryBreakdown(e).reduce((a, l) => a + l.amount, 0), 0);
         const netProfit = totalRevenue - totalCOGS - totalExpensesAmt;
         const margin = totalRevenue > 0 ? ((netProfit / totalRevenue) * 100) : 0;
 

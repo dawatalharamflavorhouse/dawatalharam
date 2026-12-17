@@ -185,7 +185,7 @@ const InventoryItems: React.FC = () => {
       setCoa(nextCoa);
       toast.success(existing
         ? `${name} already existed — linked to "${ownAccount.name}". Opening stock kept.`
-        : `${name} created with ledger account "${ownAccount.name}". Purchase it via Bills & Expenses → Inventory Purchase.`);
+        : `${name} created with ledger account "${ownAccount.name}". Purchase it via Expenses → New transaction → Bill/Expense → Item details → Add item.`);
       setItemForm(null);
       await load();
     } catch (e: any) {
@@ -398,7 +398,7 @@ const InventoryItems: React.FC = () => {
           <LedgerEntriesTable entries={entries} showQty />
           {entries.length === 0 && (
             <p className="text-sm text-slate-400 font-semibold py-4">
-              No transactions yet. Purchase this item via Bills &amp; Expenses → Inventory Purchase.
+              No transactions yet. Purchase this item via Expenses → New transaction → Bill/Expense → Item details → Add item.
             </p>
           )}
         </div>

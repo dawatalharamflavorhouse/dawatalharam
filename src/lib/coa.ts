@@ -14,7 +14,7 @@
 // (stock/WAC up), sales credit it through COGS at WAC.
 
 import { balanceSheet, profitAndLoss, readyMadeProducts, type AccountingData } from './accounting';
-import { isInventoryPurchaseRow } from './bills';
+import { expenseCategoryBreakdown } from './bills';
 import { ingredientValue, isIngredient, purchasedValue, roundMoney } from './recipes';
 
 export const ACCOUNT_TYPES = [
@@ -227,14 +227,16 @@ export const accountBalances = (
   }
   set(DEFAULT_COGS_ACCOUNT, roundMoney(pl.cogs - attributed));
 
-  // Expenses by account name (category), accrual, inventory purchases excluded.
+  // Expenses by account name, accrual, split by Category details lines;
+  // inventory item lines are capitalised and never land here.
   const byName = new Map(coa.accounts.map(a => [a.name.toLowerCase(), a]));
   for (const expense of data.expenses || []) {
-    if (isInventoryPurchaseRow(expense)) continue;
     if (!inRange(expense.expenseDate || expense.createdAt, start, end)) continue;
-    const account = byName.get(String(expense.category || '').toLowerCase());
-    if (account && (account.type === 'Expense' || account.type === 'Other Expense' || account.type === 'Other Income')) {
-      set(account.id, Number(expense.amount) || 0);
+    for (const line of expenseCategoryBreakdown(expense)) {
+      const account = byName.get(line.category.toLowerCase());
+      if (account && (account.type === 'Expense' || account.type === 'Other Expense' || account.type === 'Other Income')) {
+        set(account.id, Number(line.amount) || 0);
+      }
     }
   }
   for (const account of coa.accounts) {

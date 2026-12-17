@@ -11,7 +11,7 @@
 // balance ALWAYS equals the COA balance and the Inventory report value.
 
 import type { AccountingData } from './accounting';
-import { parseBillData, toBill } from './bills';
+import { expenseCategoryBreakdown, expenseMemo, expensePayee, parseBillData, toBill } from './bills';
 import { parseInventoryPurchase } from './inventory';
 import { ingredientValue, isIngredient, purchasedStock, purchasedValue, roundMoney } from './recipes';
 import { linkForItem, type CoaAccount, type CoaDocument } from './coa';
@@ -168,17 +168,19 @@ export const accountLedger = (
   const entries: RawEntry[] = [];
   if (account.type === 'Expense' || account.type === 'Other Expense' || account.type === 'Other Income') {
     for (const expense of data.expenses || []) {
-      if (String(expense.category || '').toLowerCase() !== account.name.toLowerCase()) continue;
       const bill = parseBillData(expense.description);
-      entries.push({
-        date: dateStr(expense.expenseDate || expense.createdAt),
-        type: bill ? 'Bill' : 'Expense',
-        description: bill ? `${bill.vendor} — ${bill.description || account.name}` : String(expense.description || account.name),
-        qtyIn: 0, qtyOut: 0, rate: 0,
-        debit: Number(expense.amount) || 0, credit: 0,
-        name: bill?.vendor || expense.vendor || '',
-        reference: String(expense.id).slice(-6).toUpperCase(),
-      });
+      for (const line of expenseCategoryBreakdown(expense)) {
+        if (line.category.toLowerCase() !== account.name.toLowerCase()) continue;
+        entries.push({
+          date: dateStr(expense.expenseDate || expense.createdAt),
+          type: bill ? 'Bill' : 'Expense',
+          description: `${expensePayee(expense) ? `${expensePayee(expense)} — ` : ''}${line.description || expenseMemo(expense) || account.name}`,
+          qtyIn: 0, qtyOut: 0, rate: 0,
+          debit: Number(line.amount) || 0, credit: 0,
+          name: expensePayee(expense) || expense.vendor || '',
+          reference: String(expense.id).slice(-6).toUpperCase(),
+        });
+      }
     }
   } else if (account.type === 'Accounts Payable') {
     for (const expense of data.expenses || []) {

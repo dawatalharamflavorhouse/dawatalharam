@@ -137,7 +137,7 @@ const ChartOfAccounts: React.FC = () => {
         active: true,
       }];
     }
-    await persist({ ...coa, accounts }, accountForm.id ? 'Account updated.' : `Account "${name}" created — it is now available in Bills & Expenses and Reports.`);
+    await persist({ ...coa, accounts }, accountForm.id ? 'Account updated.' : `Account "${name}" created — it is now available in Expenses and Reports.`);
     setAccountForm(null);
   };
 
@@ -314,7 +314,7 @@ const ChartOfAccounts: React.FC = () => {
       setCoa(nextCoa);
       toast.success(existing
         ? `${name} already existed — linked to its ledger account "${ownAccount.name}" and saved. Opening stock kept.`
-        : `${name} created with its own ledger account "${ownAccount.name}". Purchase it via Bills & Expenses → Inventory Purchase.`);
+        : `${name} created with its own ledger account "${ownAccount.name}". Purchase it via Expenses → New transaction → Bill/Expense → Item details → Add item.`);
       setItemForm(null);
       await load();
     } catch (e: any) {
@@ -611,7 +611,7 @@ const ChartOfAccounts: React.FC = () => {
                 </select>
               </div>
               <p className="text-[11px] font-semibold text-slate-400">
-                Expense accounts appear immediately in Bills &amp; Expenses; Inventory accounts can be
+                Expense accounts appear immediately in Expenses; Inventory accounts can be
                 assigned to items below; all accounts appear in Reports.
               </p>
               <button type="button" onClick={saveAccount} disabled={saving}

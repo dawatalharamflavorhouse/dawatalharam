@@ -235,7 +235,7 @@ const Recipes: React.FC = () => {
       refetchProducts();
       const line = result.lines[0];
       toast.success(`${purchaseFor.name}: stock ${fmtQty(line.newQty)} ${line.unit}, weighted average cost ${formatCurrency(line.newWac)}/${line.unit}.`
-        + (payment.kind === 'bill' ? ' Payable bill created in Bills & Expenses.' : ''));
+        + (payment.kind === 'bill' ? ' Payable bill created in Expenses → Bills.' : ''));
       setPurchaseFor(null);
       setPurchase({ qty: '', rate: '', total: '', useTotal: false, date: new Date().toISOString().slice(0, 10), supplier: '', accountId: '' });
     } catch (e: any) { toast.error(e?.message || 'Could not record purchase.'); }
@@ -317,7 +317,7 @@ const Recipes: React.FC = () => {
           openingRate: hasOpening ? Math.max(0, parseFloat(editor.openingRate) || 0) : undefined,
         });
         refetchProducts();
-        toast.success(`${editor.dish.name} is now Purchased / Ready-made. Buy it via Purchase or Bills & Expenses; COGS = weighted average cost per piece.`);
+        toast.success(`${editor.dish.name} is now Purchased / Ready-made. Buy it via Purchase or Expenses → New transaction; COGS = weighted average cost per piece.`);
         setEditor(null);
         return;
       }
@@ -724,7 +724,7 @@ const Recipes: React.FC = () => {
                   <p className="text-sm text-slate-500">
                     Bought ready-made (e.g. naan from a shop for Rs 10, sold for {formatCurrency(editor.dish.price ?? editor.dish.fullPrice ?? 0)}).
                     No recipe needed: purchases add stock at weighted average cost, each sale deducts stock and COGS = WAC per piece.
-                    Buy through the Purchase button or Bills &amp; Expenses → Inventory Purchase.
+                    Buy through the Purchase button or Expenses → New transaction → Bill/Expense → Item details → Add item.
                   </p>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
@@ -909,7 +909,7 @@ const Recipes: React.FC = () => {
                     <option key={a.id} value={a.id}>{a.name} (Avail: {formatCurrency(Number(a.balance) || 0)})</option>
                   ))}
                 </select>
-                <p className="text-[11px] text-slate-400 mt-1">Purchase is capitalised to inventory, not expensed. Paid-now appears in Bills &amp; Expenses as Inventory Purchase; unpaid can create a payable Bill.</p>
+                <p className="text-[11px] text-slate-400 mt-1">Purchase is capitalised to inventory, not expensed. Paid-now appears in Expenses; unpaid can create a payable Bill.</p>
               </div>
               {(() => {
                 const qty = parseFloat(purchase.qty) || 0;
