@@ -5,6 +5,7 @@ import {
 import toast from 'react-hot-toast';
 import { formatCurrency, cn } from '../../lib/utils';
 import { friendlyError } from '../../lib/errors';
+import VendorSelect from '../vendors/VendorSelect';
 import type { ActorMeta } from '../../lib/financeAccounts';
 import { inventoryItemOptions } from '../../lib/inventoryPurchaseService';
 import { parseAccrual } from '../../lib/accrual';
@@ -398,9 +399,9 @@ const RecurringPanel: React.FC<Props> = ({
                 </div>
                 <div>
                   <label className={labelCls}>Vendor</label>
-                  <input className={inputCls} value={editing.vendor}
-                    placeholder="Who is paid?"
-                    onChange={e => setEditing({ ...editing, vendor: e.target.value })} />
+                  <VendorSelect className={inputCls} value={editing.vendor}
+                    placeholder="Select vendor…"
+                    onChange={vendor => setEditing({ ...editing, vendor })} />
                 </div>
                 <div>
                   <label className={labelCls}>Frequency</label>

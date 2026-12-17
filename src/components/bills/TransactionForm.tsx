@@ -27,6 +27,7 @@ import {
   type ActorMeta,
 } from '../../lib/financeAccounts';
 import type { InventoryItemOption } from '../inventory/InventoryPurchaseFields';
+import VendorSelect from '../vendors/VendorSelect';
 
 // QBO/Xero-style transaction screen for Expense and Bill.
 // Category details = P&L expense lines split by COA account.
@@ -417,9 +418,9 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
             <label className={labelCls}>{kind === 'bill' ? 'Vendor' : 'Payee'}</label>
-            <input className={inputCls} value={payee} autoFocus
-              placeholder={kind === 'bill' ? 'e.g. Chicken supplier' : 'Who was paid?'}
-              onChange={e => setPayee(e.target.value)} />
+            <VendorSelect className={inputCls} value={payee}
+              placeholder={kind === 'bill' ? 'Select vendor…' : 'Select payee…'}
+              onChange={setPayee} />
           </div>
           {kind === 'expense' ? (
             <>

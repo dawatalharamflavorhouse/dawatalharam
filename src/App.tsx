@@ -24,6 +24,8 @@ import ManageCash from './pages/ManageCash';
 import Recipes from './pages/Recipes';
 import ChartOfAccounts from './pages/ChartOfAccounts';
 import InventoryItems from './pages/InventoryItems';
+import Finance from './pages/Finance';
+import Vendors from './pages/Vendors';
 
 const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return (
@@ -129,6 +131,18 @@ function App() {
             } />
             <Route path="/inventory-logs" element={<Navigate to="/chart-of-accounts" replace />} />
             <Route path="/transfers" element={<Navigate to="/dashboard" replace />} />
+
+            <Route path="/finance" element={
+              <ProtectedRoute requiredRole="admin">
+                <Layout><Finance /></Layout>
+              </ProtectedRoute>
+            } />
+
+            <Route path="/vendors" element={
+              <ProtectedRoute>
+                <Layout><Vendors /></Layout>
+              </ProtectedRoute>
+            } />
 
             <Route path="/cash" element={
               <ProtectedRoute requiredRole="admin">

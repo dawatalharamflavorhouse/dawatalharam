@@ -57,6 +57,7 @@ import { expenseCategoryBreakdown, toBill } from '../lib/bills';
 import { accrualSignedAmount, parseAccrual } from '../lib/accrual';
 import { ingredientValue, isIngredient, purchasedValue } from '../lib/recipes';
 import { readyMadeProducts } from '../lib/accounting';
+import { pctChange } from '../lib/financeForecast';
 
 // Use aggregations for historical trends
 import { useDashboardAggregations, useDateRangeRows, DateRangeQuery } from '../hooks/useDashboardAggregations';
@@ -124,7 +125,7 @@ const Dashboard: React.FC = () => {
   );
 
   const [seeding, setSeeding] = React.useState(false);
-  const [activePeriod, setActivePeriod] = React.useState<'daily' | 'weekly' | 'monthly' | 'custom'>('daily');
+  const [activePeriod, setActivePeriod] = React.useState<'daily' | 'yesterday' | 'weekly' | 'monthly' | 'custom'>('daily');
   const [startDateStr, setStartDateStr] = React.useState('');
   const [endDateStr, setEndDateStr] = React.useState('');
 
@@ -146,6 +147,9 @@ const Dashboard: React.FC = () => {
   }, [currentBusinessDay]);
 
   const targetStartDate = React.useMemo(() => {
+    if (activePeriod === 'yesterday') {
+      const d = new Date(currentBusinessDay); d.setDate(d.getDate() - 1); return d;
+    }
     if (activePeriod === 'daily') return new Date(currentBusinessDay);
     if (activePeriod === 'weekly') return new Date(thisWeekBusiness);
     if (activePeriod === 'monthly') return new Date(thisMonthBusiness);
@@ -154,6 +158,9 @@ const Dashboard: React.FC = () => {
   }, [activePeriod, currentBusinessDay, thisWeekBusiness, thisMonthBusiness, startDateStr]);
 
   const targetEndDate = React.useMemo(() => {
+    if (activePeriod === 'yesterday') {
+      const d = new Date(currentBusinessDay); d.setDate(d.getDate() - 1); return d;
+    }
     if (activePeriod !== 'custom') return new Date(currentBusinessDay);
     if (endDateStr) return new Date(endDateStr);
     return new Date(currentBusinessDay);
@@ -180,6 +187,31 @@ const Dashboard: React.FC = () => {
   const { rows: periodSales, loading: tSalesLoading, error: tSalesError, refetch: refetchTSales } = useDateRangeRows<any>(shopId, PERIOD_SALES, targetStartDate, targetEndDate);
   const { rows: periodExpense, loading: tExpensesLoading, error: tExpensesError, refetch: refetchTExpenses } = useDateRangeRows<any>(shopId, PERIOD_EXPENSES, targetStartDate, targetEndDate);
   const { rows: periodCredits, loading: tCreditsLoading, error: tCreditsError, refetch: refetchTCredits } = useDateRangeRows<any>(shopId, PERIOD_RECOVERED_CREDIT, targetStartDate, targetEndDate);
+
+  // Previous period (same length, immediately before) for KPI % change,
+  // and last-30-days rows for the Revenue Trend (Sales vs Expenses vs Profit).
+  const prevRange = React.useMemo(() => {
+    const lengthMs = Math.max(86400000,
+      targetEndDate.getTime() - targetStartDate.getTime() + 1);
+    const prevEnd = new Date(targetStartDate.getTime() - 1);
+    const prevStart = new Date(prevEnd.getTime() - lengthMs + 1);
+    return { prevStart, prevEnd };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePeriod, startDateStr, endDateStr]);
+  const { rows: prevSales } = useDateRangeRows<any>(
+    shopId, PERIOD_SALES, prevRange.prevStart, prevRange.prevEnd);
+  const { rows: prevExpenses } = useDateRangeRows<any>(
+    shopId, PERIOD_EXPENSES, prevRange.prevStart, prevRange.prevEnd);
+  const last30Range = React.useMemo(() => {
+    const end = new Date(currentBusinessDay); end.setHours(23, 59, 59, 999);
+    const start = new Date(currentBusinessDay); start.setDate(start.getDate() - 29);
+    start.setHours(0, 0, 0, 0);
+    return { start, end };
+  }, [currentBusinessDay]);
+  const { rows: last30Sales } = useDateRangeRows<any>(
+    shopId, PERIOD_SALES, last30Range.start, last30Range.end);
+  const { rows: last30Expenses } = useDateRangeRows<any>(
+    shopId, PERIOD_EXPENSES, last30Range.start, last30Range.end);
 
   const salesLoading = aggsLoading || tSalesLoading;
   const expensesLoading = tExpensesLoading;
@@ -280,6 +312,82 @@ const Dashboard: React.FC = () => {
   // Sales Trend Data (Last 30 business days) is now provided by useDashboardAggregations
   const salesTrendData = trendData;
 
+  // KPI vs previous period + insights (vape dashboard structure).
+  const prevRevenue = prevSales.reduce((acc, x) => acc + (Number(x.totalAmount) || 0), 0);
+  let prevProfit = prevSales.reduce((acc, x) => acc + (Number(x.totalProfit) || 0), 0);
+  if (prevProfit === 0 && prevRevenue > 0) prevProfit = prevRevenue - getSalesCogs(prevSales, products);
+  const prevExpenseTotal = prevExpenses.reduce(
+    (acc, e) => acc + expenseCategoryBreakdown(e).reduce((a, l) => a + l.amount, 0), 0);
+  const pctLabel = (cur: number, prev: number) => {
+    const pct = pctChange(cur, prev);
+    return pct === null ? 'new vs prev period' : `${pct >= 0 ? '+' : ''}${pct}% vs prev period`;
+  };
+  const avgOrderValue = periodSales.length ? periodRevenue / periodSales.length : 0;
+  const profitMarginPct = periodRevenue > 0
+    ? Math.round(((periodProfit - periodExpenseTotal) / periodRevenue) * 1000) / 10 : 0;
+  const topPerformer = (() => {
+    const byActor = new Map<string, number>();
+    for (const sale of periodSales) {
+      const name = String(sale.actorName || '').trim();
+      if (name) byActor.set(name, (byActor.get(name) || 0) + (Number(sale.totalAmount) || 0));
+    }
+    const top = [...byActor.entries()].sort((a, b) => b[1] - a[1])[0];
+    return top ? { name: top[0], amount: top[1] } : null;
+  })();
+  const topDish = (() => {
+    const byDish = new Map<string, { units: number; revenue: number }>();
+    for (const sale of periodSales) {
+      for (const item of Array.isArray(sale.items) ? sale.items : []) {
+        const name = String(item.productName || item.dishName || item.name || 'Item')
+          .replace(/\s+—\s+.*$/, '');
+        const cur = byDish.get(name) || { units: 0, revenue: 0 };
+        cur.units += Number(item.quantity) || 0;
+        cur.revenue += item.totalPrice != null
+          ? Number(item.totalPrice) || 0
+          : (Number(item.unitPrice) || 0) * (Number(item.quantity) || 0);
+        byDish.set(name, cur);
+      }
+    }
+    const top = [...byDish.entries()].sort((a, b) => b[1].units - a[1].units)[0];
+    return top ? { name: top[0], ...top[1] } : null;
+  })();
+  const inventoryItemCount = products.filter(isIngredient).length
+    + readyMadeProducts(products).length;
+  const inventoryUnits = products.filter(isIngredient)
+    .reduce((acc, prod) => acc + (Number(prod.stockQuantity) || 0), 0);
+  const ordersToday = periodSales.length;
+  const newCustomers = (customersRaw || []).filter((c: any) => {
+    const created = c.createdAt ? new Date(c.createdAt).getTime() : 0;
+    return created >= targetStartDate.getTime() && created <= targetEndDate.getTime();
+  }).length;
+  const trendChartData = (() => {
+    const byDay = new Map<string, { date: string; sales: number; expenses: number; profit: number }>();
+    for (let i = 0; i < 30; i += 1) {
+      const d = new Date(last30Range.start.getTime() + i * 86400000);
+      const key = d.toISOString().slice(0, 10);
+      byDay.set(key, { date: key.slice(5), sales: 0, expenses: 0, profit: 0 });
+    }
+    for (const sale of last30Sales) {
+      const key = String(sale.saleDate || '').slice(0, 10);
+      const row = byDay.get(key);
+      if (row) {
+        row.sales += Number(sale.totalAmount) || 0;
+        row.profit += Number(sale.totalProfit) || 0;
+      }
+    }
+    for (const expense of last30Expenses) {
+      const key = String(expense.expenseDate || '').slice(0, 10);
+      const row = byDay.get(key);
+      if (row) {
+        row.expenses += expenseCategoryBreakdown(expense)
+          .reduce((a, l) => a + l.amount, 0);
+      }
+    }
+    return [...byDay.values()].map(r => ({
+      ...r, profit: Math.round((r.profit - r.expenses) * 100) / 100,
+    }));
+  })();
+
   return (
     <div className="space-y-8 animate-in fade-in duration-500 pb-12">
       {/* Header */}
@@ -289,8 +397,18 @@ const Dashboard: React.FC = () => {
             <Activity size={24} />
           </div>
           <div>
-            <h1 className="text-3xl font-bold text-amber-50 tracking-tight">Business Overview</h1>
-            <p className="text-amber-100/65 text-sm">Restaurant analytics, sales and accounts at a glance</p>
+            <h1 className="text-3xl font-bold text-amber-50 tracking-tight">
+              {(() => {
+                const h = new Date().getHours();
+                return h < 12 ? 'Good Morning' : h < 17 ? 'Good Afternoon' : 'Good Evening';
+              })()} — Welcome back, Boss
+            </h1>
+            <p className="text-amber-100/65 text-sm">
+              Restaurant Management • Dawat Al-Haram – Flavour House
+              <span className="ml-3 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-400/15 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold uppercase tracking-widest">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Online
+              </span>
+            </p>
             <div className="flex items-center gap-3 mt-2">
               <button
                 onClick={handleRefreshAll}
@@ -313,19 +431,25 @@ const Dashboard: React.FC = () => {
               onClick={() => { setActivePeriod('daily'); setStartDateStr(''); setEndDateStr(''); }}
               className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'daily' ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#1c1508] shadow-sm' : 'text-amber-100/65 hover:text-amber-50'}`}
             >
-              Daily
+              Today
+            </button>
+            <button
+              onClick={() => { setActivePeriod('yesterday'); setStartDateStr(''); setEndDateStr(''); }}
+              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'yesterday' ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#1c1508] shadow-sm' : 'text-amber-100/65 hover:text-amber-50'}`}
+            >
+              Yesterday
             </button>
             <button
               onClick={() => { setActivePeriod('weekly'); setStartDateStr(''); setEndDateStr(''); }}
               className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'weekly' ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#1c1508] shadow-sm' : 'text-amber-100/65 hover:text-amber-50'}`}
             >
-              Weekly
+              This Week
             </button>
             <button
               onClick={() => { setActivePeriod('monthly'); setStartDateStr(''); setEndDateStr(''); }}
               className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'monthly' ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#1c1508] shadow-sm' : 'text-amber-100/65 hover:text-amber-50'}`}
             >
-              Monthly
+              This Month
             </button>
           </div>
 
@@ -545,31 +669,37 @@ const Dashboard: React.FC = () => {
           <h2 className="text-xl font-bold text-slate-900">Key Performance Indicators</h2>
           <span className="text-slate-400 text-sm ml-auto">Real-time business metrics at a glance</span>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           <MetricCard
-            title={`${cardPrefix} REVENUE`}
+            title="REVENUE"
             value={formatCurrency(periodRevenue)}
             icon={<DollarSign size={24} className="text-violet-700" />}
             colorClass="metric-card-violet shadow-violet-500/20"
+            extra={`${pctLabel(periodRevenue, prevRevenue)} · ${periodSales.length} transaction(s)`}
           />
           <MetricCard
-            title={`${cardPrefix} GROSS PROFIT`}
-            value={formatCurrency(periodProfit)}
+            title="PROFIT"
+            value={formatCurrency(periodProfit - periodExpenseTotal)}
             icon={<TrendingUp size={24} className="text-violet-700" />}
-            colorClass="metric-card-orange shadow-orange-500/20"
+            colorClass="metric-card-emerald shadow-emerald-500/20"
+            extra={`${pctLabel(periodProfit - periodExpenseTotal, prevProfit - prevExpenseTotal)} · ${profitMarginPct}% margin`}
           />
           <MetricCard
-            title={`${cardPrefix} EXPENSES`}
+            title="EXPENSES"
             value={formatCurrency(periodExpenseTotal)}
             icon={<Activity size={24} className="text-violet-700" />}
             colorClass="metric-card-red shadow-red-500/20"
+            extra={`${pctLabel(periodExpenseTotal, prevExpenseTotal)} · Operating costs`}
           />
           <MetricCard
-            title={`${cardPrefix} NET PROFIT`}
-            value={formatCurrency(periodProfit - periodExpenseTotal)}
-            icon={<TrendingUp size={24} className="text-violet-700" />}
-            colorClass={periodProfit - periodExpenseTotal >= 0 ? "metric-card-emerald shadow-emerald-500/20" : "metric-card-red shadow-red-500/20"}
+            title="TOTAL ORDERS"
+            value={periodSales.length}
+            icon={<ShoppingCart size={24} className="text-violet-700" />}
+            colorClass="metric-card-cyan shadow-cyan-500/20"
+            extra={`${pctLabel(periodSales.length, prevSales.length)} · Avg order ${formatCurrency(avgOrderValue)}`}
           />
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <MetricCard
             title={`${cardPrefix} CASH`}
             value={formatCurrency(periodCash)}
@@ -642,22 +772,26 @@ const Dashboard: React.FC = () => {
           <div className="flex items-center justify-between mb-8">
             <div className="flex items-center gap-3">
               <Activity className="text-blue-600" size={20} />
-              <h3 className="text-lg font-bold text-slate-900">Sales Trend (Last 30 Days)</h3>
+              <h3 className="text-lg font-bold text-slate-900">Revenue Trend (Last 30 Days)</h3>
             </div>
             <div className="flex items-center gap-4 text-[10px] font-bold uppercase tracking-wider">
               <div className="flex items-center gap-1.5">
                 <div className="w-3 h-1 bg-blue-500 rounded-full"></div>
-                <span className="text-slate-500">Revenue (Rs)</span>
+                <span className="text-slate-500">Sales</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <div className="w-3 h-1 bg-fuchsia-400 rounded-full"></div>
-                <span className="text-slate-500">Transactions</span>
+                <span className="text-slate-500">Expenses</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <div className="w-3 h-1 bg-emerald-500 rounded-full"></div>
+                <span className="text-slate-500">Profit</span>
               </div>
             </div>
           </div>
           <div className="h-[350px] w-full">
             <ResponsiveContainer width="100%" height="100%" minHeight={0} minWidth={0}>
-              <AreaChart data={salesTrendData}>
+              <AreaChart data={trendChartData}>
                 <defs>
                   <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#8f6f1f" stopOpacity={0.1} />
@@ -685,7 +819,7 @@ const Dashboard: React.FC = () => {
                 />
                 <Area
                   type="monotone"
-                  dataKey="revenue"
+                  dataKey="sales"
                   stroke="#8f6f1f"
                   strokeWidth={3}
                   fillOpacity={1}
@@ -693,8 +827,15 @@ const Dashboard: React.FC = () => {
                 />
                 <Area
                   type="monotone"
-                  dataKey="transactions"
+                  dataKey="expenses"
                   stroke="#b84e30"
+                  strokeWidth={3}
+                  fill="none"
+                />
+                <Area
+                  type="monotone"
+                  dataKey="profit"
+                  stroke="#059669"
                   strokeWidth={3}
                   fill="none"
                 />
@@ -706,6 +847,108 @@ const Dashboard: React.FC = () => {
 
 
       </div>
+      {/* Insight cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="glass-card p-5">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Top Performer</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1">{topPerformer ? topPerformer.name : '—'}</p>
+          <p className="text-xs text-slate-500 mt-1">
+            {topPerformer ? `${formatCurrency(topPerformer.amount)} sales in period` : 'No employee sales data in period'}
+          </p>
+        </div>
+        <div className="glass-card p-5">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Top Selling Dish</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1">{topDish ? topDish.name : '—'}</p>
+          <p className="text-xs text-slate-500 mt-1">
+            {topDish ? `${topDish.units} unit(s) · ${formatCurrency(topDish.revenue)}` : 'No sales in period'}
+          </p>
+        </div>
+        <Link to="/inventory-items" className="glass-card p-5 block hover:shadow-md transition-shadow">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Inventory Value</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1">{formatCurrency(inventoryValueTotal)}</p>
+          <p className="text-xs text-slate-500 mt-1">
+            {inventoryItemCount} item(s) · {Math.round(inventoryUnits * 100) / 100} ingredient units in stock
+          </p>
+        </Link>
+      </div>
+
+      {/* Performance metrics */}
+      <section className="glass-card p-5 space-y-4">
+        <h3 className="text-lg font-bold text-slate-900">Performance Metrics</h3>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 text-center">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Avg Order Value</p>
+            <p className="text-2xl font-bold text-slate-900 mt-1">{formatCurrency(avgOrderValue)}</p>
+          </div>
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Orders Today</p>
+            <p className="text-2xl font-bold text-slate-900 mt-1">{ordersToday}</p>
+          </div>
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">New Customers</p>
+            <p className="text-2xl font-bold text-slate-900 mt-1">{newCustomers}</p>
+          </div>
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Profit Margin</p>
+            <p className="text-2xl font-bold text-slate-900 mt-1">{profitMarginPct}%</p>
+          </div>
+        </div>
+        <div className="h-3 bg-slate-100 rounded-full overflow-hidden">
+          <div className={profitMarginPct >= 0 ? 'h-full bg-emerald-500 rounded-full' : 'h-full bg-rose-500 rounded-full'}
+            style={{ width: `${Math.max(0, Math.min(100, profitMarginPct))}%` }} />
+        </div>
+      </section>
+
+      {/* Sale detail */}
+      <section className="glass-card overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+          <h3 className="text-lg font-bold text-slate-900">Sale Detail</h3>
+          <Link to="/sales" className="text-xs font-bold text-violet-600 hover:text-violet-700">
+            View all sales
+          </Link>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[820px] text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200">
+                {['Time', 'Customer', 'Items', 'Total', 'Profit', 'Payment', 'Status'].map(h => (
+                  <th key={h} className="px-4 py-3 text-[10px] font-bold text-slate-400 uppercase tracking-widest">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {[...periodSales]
+                .sort((a, b) => String(b.saleDate || '').localeCompare(String(a.saleDate || '')))
+                .slice(0, 15)
+                .map((sale: any) => (
+                  <tr key={sale.id} className="hover:bg-violet-50/50">
+                    <td className="px-4 py-3 text-sm text-slate-500 whitespace-nowrap">
+                      {sale.saleDate ? new Date(sale.saleDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}
+                    </td>
+                    <td className="px-4 py-3 font-semibold text-slate-900">{sale.customerName || 'Walk-in'}</td>
+                    <td className="px-4 py-3 text-sm text-slate-600">
+                      {(Array.isArray(sale.items) ? sale.items : [])
+                        .map((i: any) => `${i.productName || i.dishName || 'Item'} ×${i.quantity || 1}`)
+                        .join(', ') || '—'}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold text-slate-900">{formatCurrency(Number(sale.totalAmount) || 0)}</td>
+                    <td className="px-4 py-3 text-right text-slate-700">{formatCurrency(Number(sale.totalProfit) || 0)}</td>
+                    <td className="px-4 py-3 text-sm text-slate-600 capitalize">{sale.paymentMethod || 'cash'}</td>
+                    <td className="px-4 py-3">
+                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest bg-emerald-100 text-emerald-700">
+                        Completed
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
+        {periodSales.length === 0 && (
+          <p className="py-12 text-center text-slate-400 font-medium">No sales in this period yet.</p>
+        )}
+      </section>
+
       {/* Footer Badge */}
       <div className="flex justify-center pt-4">
         <div className="bg-gradient-to-r from-violet-600 to-fuchsia-600 p-[1px] rounded-full shadow-lg shadow-violet-600/20">

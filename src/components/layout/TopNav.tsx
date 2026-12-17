@@ -20,6 +20,7 @@ import {
   ChevronDown,
   Receipt,
   Repeat,
+  Building2,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConnectivity } from '../../hooks/useConnectivity';
@@ -61,16 +62,18 @@ const TABS: NavTab[] = [
       { name: 'Expenses', path: '/expenses', icon: DollarSign, roles: ['admin', 'cashier'] },
       { name: 'Bills', path: '/expenses?tab=bills', icon: Receipt, roles: ['admin', 'cashier'] },
       { name: 'Recurring Bills', path: '/expenses?tab=recurring', icon: Repeat, roles: ['admin', 'cashier'] },
+      { name: 'Vendors', path: '/vendors', icon: Building2, roles: ['admin', 'cashier'] },
       { name: 'Inventory Items', path: '/inventory-items', icon: Boxes, roles: ['admin'] },
       { name: 'Recipes', path: '/recipes', icon: ChefHat, roles: ['admin'] },
     ],
   },
-  { name: 'Finance', path: '/cash', icon: Landmark, roles: ['admin'] },
+  { name: 'Finance', path: '/finance', icon: Landmark, roles: ['admin'] },
   {
     name: 'Accounting',
     items: [
       { name: 'Chart of Accounts', path: '/chart-of-accounts', icon: BookOpen, roles: ['admin'] },
       { name: 'Reports', path: '/reports/detailed', icon: FileText, roles: ['admin'] },
+      { name: 'Manage Cash', path: '/cash', icon: Landmark, roles: ['admin'] },
     ],
   },
   { name: 'Settings', path: '/settings', icon: Settings, roles: ['admin'] },

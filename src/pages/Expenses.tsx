@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, ChevronDown, DollarSign, Edit2, Eye, Plus,
+  AlertTriangle, ArrowLeft, ChevronDown, DollarSign, Edit2, Eye, FileDown, Plus,
   Search, Trash2, X,
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -21,6 +21,8 @@ import { syncFinanceFromCloud } from '../lib/sync';
 import { useData } from '../contexts/DataContext';
 import { useExpenseAccountNames } from '../hooks/useCoa';
 import TransactionForm from '../components/bills/TransactionForm';
+import * as XLSX from 'xlsx';
+import { Link } from 'react-router-dom';
 import RecurringPanel from '../components/bills/RecurringPanel';
 import { isAccrualExpense } from '../lib/accrual';
 import {
@@ -100,6 +102,10 @@ const Expenses: React.FC = () => {
     if (tabParam === 'bills' || tabParam === 'recurring') setTab(tabParam);
     else if (tabParam === 'expenses') setTab('expenses');
   }, [tabParam]);
+  const expenseParam = searchParams.get('expense');
+  useEffect(() => {
+    if (expenseParam) setScreen({ name: 'view', expenseId: expenseParam });
+  }, [expenseParam]);
   const [billFilter, setBillFilter] = useState<BillFilter>('all');
   const [search, setSearch] = useState('');
   const [datePreset, setDatePreset] = useState('all');
@@ -232,6 +238,41 @@ const Expenses: React.FC = () => {
     }
     return list.sort((a, b) => b.date.localeCompare(a.date));
   }, [tab, bills, paidExpenses, billFilter, search, dateRange, expensesRaw]);
+
+  const billsSummary = useMemo(() => {
+    const now = new Date();
+    const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    const today = now.toISOString().slice(0, 10);
+    let paidThisMonth = 0;
+    for (const bill of bills) {
+      for (const p of bill.data.payments) {
+        if (p.date >= monthStart && p.date <= today) paidThisMonth += p.amount;
+      }
+    }
+    return {
+      totalPayable: summary.unpaidTotal,
+      dueBills: bills.filter(b => b.balance > 0 && b.data.dueDate && b.data.dueDate <= today).length,
+      overdueTotal: summary.overdueTotal,
+      overdueCount: summary.overdueCount,
+      paidThisMonth: Math.round(paidThisMonth * 100) / 100,
+    };
+  }, [bills, summary]);
+
+  const exportBillsExcel = () => {
+    const wb = XLSX.utils.book_new();
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['Dawat Al-Haram – Flavour House'],
+      ['Bills'],
+      ['Bill #', 'Vendor', 'Date', 'Due', 'Amount', 'Paid', 'Balance', 'Status'],
+      ...bills.map(b => [
+        b.data.billNo || b.id.slice(-6).toUpperCase(), b.data.vendor,
+        b.billDate.slice(0, 10), b.data.dueDate, b.total, b.paid,
+        Math.max(0, b.balance), b.status,
+      ]),
+    ]);
+    XLSX.utils.book_append_sheet(wb, sheet, 'Bills');
+    XLSX.writeFile(wb, 'Dawat_Al_Haram_Bills.xlsx');
+  };
 
   const chipCounts = useMemo(() => ({
     all: bills.length,
@@ -763,6 +804,32 @@ const Expenses: React.FC = () => {
         </div>
       </header>
 
+      {tab === 'bills' ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="glass-card p-5 border-l-4 border-l-amber-500">
+            <p className={labelCls}>Total Payable</p>
+            <p className="text-3xl font-bold text-amber-600">{formatCurrency(billsSummary.totalPayable)}</p>
+            <p className="text-slate-400 text-xs mt-1">Accounts Payable</p>
+          </div>
+          <button type="button" onClick={() => setBillFilter('awaiting')}
+            className="glass-card p-5 text-left border-l-4 border-l-violet-500 hover:shadow-md transition-shadow">
+            <p className={labelCls}>Due Bills</p>
+            <p className="text-3xl font-bold text-slate-900">{billsSummary.dueBills}</p>
+            <p className="text-slate-400 text-xs mt-1">Due today or earlier, still open</p>
+          </button>
+          <button type="button" onClick={() => setBillFilter('overdue')}
+            className="glass-card p-5 text-left border-l-4 border-l-rose-500 hover:shadow-md transition-shadow">
+            <p className={labelCls}>Overdue</p>
+            <p className="text-3xl font-bold text-rose-600">{formatCurrency(billsSummary.overdueTotal)}</p>
+            <p className="text-slate-400 text-xs mt-1">{billsSummary.overdueCount} overdue bill(s)</p>
+          </button>
+          <div className="glass-card p-5 border-l-4 border-l-emerald-500">
+            <p className={labelCls}>Paid This Month</p>
+            <p className="text-3xl font-bold text-emerald-600">{formatCurrency(billsSummary.paidThisMonth)}</p>
+            <p className="text-slate-400 text-xs mt-1">Bill payments this month</p>
+          </div>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <button type="button" onClick={() => { setTab('bills'); setBillFilter('awaiting'); }}
           className="glass-card p-5 text-left border-l-4 border-l-amber-500 hover:shadow-md transition-shadow">
@@ -783,6 +850,8 @@ const Expenses: React.FC = () => {
         </div>
       </div>
 
+      )}
+
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex bg-slate-100 border border-slate-200 rounded-2xl p-1">
           {([['expenses', 'Expenses'], ['bills', 'Bills'], ['recurring', 'Recurring']] as const).map(([key, label]) => (
@@ -794,6 +863,7 @@ const Expenses: React.FC = () => {
           ))}
         </div>
         {tab === 'bills' && (
+          <>
           <div className="flex flex-wrap gap-2">
             {([
               ['all', `All (${chipCounts.all})`],
@@ -810,6 +880,23 @@ const Expenses: React.FC = () => {
               </button>
             ))}
           </div>
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Link to="/vendors"
+              className="px-4 py-2 rounded-full text-xs font-bold border bg-white text-slate-600 border-slate-300 hover:border-violet-400">
+              Vendors
+            </Link>
+            <button type="button" onClick={exportBillsExcel}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold border bg-white text-slate-600 border-slate-300 hover:border-violet-400">
+              <FileDown size={14} /> Export Excel
+            </button>
+            {!isCashier && (
+              <button type="button" onClick={() => setScreen({ name: 'form', kind: 'bill' })}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-violet-600 hover:bg-violet-700 text-white">
+                <Plus size={14} /> Add Bill
+              </button>
+            )}
+          </div>
+          </>
         )}
       </div>
 
@@ -870,7 +957,10 @@ const Expenses: React.FC = () => {
                       onChange={e => setSelectedIds(e.target.checked ? selectableIds : [])} />
                   </th>
                 )}
-                {['Date', 'Type', 'Payee', 'Category / Account', 'Status', 'Amount', 'Balance due', ''].map(h => (
+                {(tab === 'bills'
+                  ? ['Bill #', 'Date', 'Vendor', 'Category / Account', 'Status', 'Amount', 'Paid', 'Balance due', '']
+                  : ['Date', 'Type', 'Payee', 'Category / Account', 'Status', 'Amount', 'Balance due', '']
+                ).map(h => (
                   <th key={h} className={cn('px-4 py-3 text-[10px] font-bold text-slate-400 uppercase tracking-widest',
                     (h === 'Amount' || h === 'Balance due') && 'text-right')}>{h}</th>
                 ))}
@@ -892,8 +982,15 @@ const Expenses: React.FC = () => {
                       )}
                     </td>
                   )}
+                  {tab === 'bills' && (
+                    <td className="px-4 py-3 text-sm font-semibold text-slate-700 whitespace-nowrap">
+                      {row.bill?.data.billNo || row.key.slice(-6).toUpperCase()}
+                    </td>
+                  )}
                   <td className="px-4 py-3 text-sm text-slate-500 whitespace-nowrap">{row.date}</td>
-                  <td className="px-4 py-3 text-sm font-semibold text-slate-700 whitespace-nowrap">{row.type}</td>
+                  {tab !== 'bills' && (
+                    <td className="px-4 py-3 text-sm font-semibold text-slate-700 whitespace-nowrap">{row.type}</td>
+                  )}
                   <td className="px-4 py-3 font-bold text-slate-900">{row.payee}</td>
                   <td className="px-4 py-3 text-sm text-slate-600">
                     {row.category}
@@ -912,6 +1009,9 @@ const Expenses: React.FC = () => {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right font-bold text-slate-900">{formatCurrency(row.amount)}</td>
+                  {tab === 'bills' && (
+                    <td className="px-4 py-3 text-right text-slate-600">{formatCurrency(row.bill?.paid || 0)}</td>
+                  )}
                   <td className="px-4 py-3 text-right font-bold text-amber-700">
                     {row.balanceDue === null ? '—' : formatCurrency(row.balanceDue)}
                   </td>
