@@ -1,53 +1,178 @@
 @import "tailwindcss";
 
+/* ------------------------------------------------------------------ */
+/* Dawat Al-Haram – Flavour House restaurant theme.                     */
+/* Design tokens: deep charcoal + warm gold + cream/ivory, matching    */
+/* the logo (gold emblem on black). The legacy vape-shop palette names */
+/* (violet/fuchsia/pink = neon purple-pink, cyan/sky = neon blue) are  */
+/* remapped onto the restaurant palette so every existing utility     */
+/* class renders in the new theme from this one central place.        */
+/* ------------------------------------------------------------------ */
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-sidebar: #15152b;
-  --color-content-bg: #f3f4f9;
-  --color-card-bg: #ffffff;
-  --color-primary-gradient-start: #8b5cf6;
-  --color-primary-gradient-end: #d946ef;
+  --color-sidebar: #171310;
+  --color-content-bg: #faf6ee;
+  --color-card-bg: #fffdf8;
+  --color-primary-gradient-start: #8f6f1f;
+  --color-primary-gradient-end: #b08d2e;
+
+  /* Primary brand: antique gold / bronze (was neon violet) */
+  --color-violet-50: #faf3e0;
+  --color-violet-100: #f3e7c3;
+  --color-violet-200: #e7d29a;
+  --color-violet-300: #d9bc6d;
+  --color-violet-400: #c6a344;
+  --color-violet-500: #ab862c;
+  --color-violet-600: #8f6f1f;
+  --color-violet-700: #755a18;
+  --color-violet-800: #5c4714;
+  --color-violet-900: #463610;
+  --color-violet-950: #2e230a;
+
+  /* Secondary accent: deep bronze (was neon fuchsia/pink) */
+  --color-fuchsia-50: #faf3e0;
+  --color-fuchsia-100: #f3e7c3;
+  --color-fuchsia-200: #e7d29a;
+  --color-fuchsia-300: #d9bc6d;
+  --color-fuchsia-400: #c6a344;
+  --color-fuchsia-500: #ab862c;
+  --color-fuchsia-600: #8f6f1f;
+  --color-fuchsia-700: #755a18;
+  --color-fuchsia-800: #5c4714;
+  --color-fuchsia-900: #463610;
+  --color-pink-50: #faf3e0;
+  --color-pink-100: #f3e7c3;
+  --color-pink-200: #e7d29a;
+  --color-pink-300: #d9bc6d;
+  --color-pink-400: #c6a344;
+  --color-pink-500: #ab862c;
+  --color-pink-600: #8f6f1f;
+  --color-pink-700: #755a18;
+
+  /* Indigo/purple (was neon) -> charcoal-brown */
+  --color-indigo-50: #f5f0e6;
+  --color-indigo-100: #e9dfc9;
+  --color-indigo-400: #8a7a5c;
+  --color-indigo-500: #6f6046;
+  --color-indigo-600: #574a35;
+  --color-indigo-700: #453a29;
+  --color-purple-50: #faf3e0;
+  --color-purple-100: #f3e7c3;
+  --color-purple-400: #c6a344;
+  --color-purple-500: #ab862c;
+  --color-purple-600: #8f6f1f;
+  --color-purple-700: #755a18;
+
+  /* Danger / overdue: muted terracotta red (was neon rose) */
+  --color-rose-50: #fdf1ec;
+  --color-rose-100: #f9ddd2;
+  --color-rose-200: #f1bda9;
+  --color-rose-300: #e2937a;
+  --color-rose-400: #cf6b4d;
+  --color-rose-500: #b84e30;
+  --color-rose-600: #9c3f26;
+  --color-rose-700: #7f3320;
+  --color-rose-800: #662a1c;
+  --color-rose-900: #522318;
+
+  /* Success: sage / olive green (was neon emerald/teal) */
+  --color-emerald-50: #f2f5ea;
+  --color-emerald-100: #e0e8cd;
+  --color-emerald-200: #c3d3a1;
+  --color-emerald-300: #a3ba76;
+  --color-emerald-400: #82a052;
+  --color-emerald-500: #65853a;
+  --color-emerald-600: #4f6b2d;
+  --color-emerald-700: #405625;
+  --color-emerald-800: #354620;
+  --color-emerald-900: #2c3a1d;
+  --color-teal-50: #f2f5ea;
+  --color-teal-100: #e0e8cd;
+  --color-teal-200: #c3d3a1;
+  --color-teal-300: #a3ba76;
+  --color-teal-400: #82a052;
+  --color-teal-500: #65853a;
+  --color-teal-600: #4f6b2d;
+  --color-teal-700: #405625;
+  --color-teal-800: #354620;
+
+  /* Info: muted slate-olive (was neon cyan/sky/blue) */
+  --color-cyan-50: #f4f2ea;
+  --color-cyan-100: #e6e2d2;
+  --color-cyan-200: #cfc8ac;
+  --color-cyan-300: #b3a97f;
+  --color-cyan-400: #978c5d;
+  --color-cyan-500: #7d7247;
+  --color-cyan-600: #655c39;
+  --color-cyan-700: #514a2f;
+  --color-sky-50: #f4f2ea;
+  --color-sky-100: #e6e2d2;
+  --color-sky-200: #cfc8ac;
+  --color-sky-300: #b3a97f;
+  --color-sky-400: #978c5d;
+  --color-sky-500: #7d7247;
+  --color-sky-600: #655c39;
+  --color-sky-700: #514a2f;
+  --color-blue-50: #f4f2ea;
+  --color-blue-100: #e6e2d2;
+  --color-blue-200: #cfc8ac;
+  --color-blue-300: #b3a97f;
+  --color-blue-400: #978c5d;
+  --color-blue-500: #7d7247;
+  --color-blue-600: #655c39;
+  --color-blue-700: #514a2f;
+
+  /* Warm neutrals: stone instead of blue-grey slate */
+  --color-slate-50: #faf8f3;
+  --color-slate-100: #f3efe4;
+  --color-slate-200: #e7e0cd;
+  --color-slate-300: #d5c9ab;
+  --color-slate-400: #a89a7c;
+  --color-slate-500: #857757;
+  --color-slate-600: #6b5f45;
+  --color-slate-700: #554a37;
+  --color-slate-800: #3d3527;
+  --color-slate-900: #292219;
+  --color-slate-950: #171310;
 }
 
 @layer base {
   body {
     @apply bg-content-bg text-slate-900 font-sans;
   }
+  h1, h2 {
+    font-family: var(--font-display);
+    letter-spacing: 0.01em;
+  }
 }
 
 .glass-card {
-  @apply bg-white border border-slate-200 rounded-2xl shadow-sm;
+  @apply bg-card-bg border border-slate-200 rounded-2xl shadow-sm;
 }
 
 .sidebar-item-active {
-  @apply bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-lg shadow-violet-600/20;
+  @apply bg-violet-600 text-white shadow-lg shadow-violet-600/20;
 }
 
-.metric-card-violet {
-  @apply bg-gradient-to-br from-violet-500 to-violet-700 text-white;
-}
-
-.metric-card-pink {
-  @apply bg-gradient-to-br from-fuchsia-400 to-fuchsia-600 text-white;
-}
-
-.metric-card-cyan {
-  @apply bg-gradient-to-br from-cyan-400 to-cyan-600 text-white;
-}
-
-.metric-card-red {
-  @apply bg-gradient-to-br from-rose-400 to-rose-600 text-white;
-}
-
-.metric-card-orange {
-  @apply bg-gradient-to-br from-orange-400 to-orange-600 text-white;
-}
-
+/* Dashboard metric cards: cream cards with a gold/earthy top accent
+   instead of neon gradient fills. Class names kept for compatibility. */
+.metric-card-violet,
+.metric-card-pink,
+.metric-card-cyan,
+.metric-card-red,
+.metric-card-orange,
 .metric-card-emerald {
-  @apply bg-gradient-to-br from-emerald-400 to-emerald-600 text-white;
+  @apply bg-card-bg text-slate-900 border border-slate-200;
+  border-top: 3px solid var(--color-violet-500);
 }
+.metric-card-pink { border-top-color: var(--color-violet-700); }
+.metric-card-cyan { border-top-color: var(--color-cyan-500); }
+.metric-card-red { border-top-color: var(--color-rose-500); }
+.metric-card-orange { border-top-color: #c2703d; }
+.metric-card-emerald { border-top-color: var(--color-emerald-500); }
 
 /* Custom Scrollbar */
 ::-webkit-scrollbar {

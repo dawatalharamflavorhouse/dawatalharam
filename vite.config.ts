@@ -39,8 +39,8 @@ export default defineConfig(({ mode }) => {
           name: 'Dawat Al-Haram – Flavour House',
           short_name: 'Dawat Al-Haram',
           description: 'Dawat Al-Haram – Flavour House Restaurant POS',
-          theme_color: '#000000',
-          background_color: '#000000',
+          theme_color: '#171310',
+          background_color: '#faf6ee',
           display: 'standalone',
           orientation: 'portrait',
           icons: [

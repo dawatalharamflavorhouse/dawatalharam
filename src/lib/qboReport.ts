@@ -10,14 +10,19 @@ export const AGEING_COLUMNS = ['Current', '1 - 30', '31 - 60', '61 - 90', '91 an
  * QBO amount format: commas, two decimals, negatives in parentheses,
  * zero shown as an em dash. e.g. 1,234.00 / (1,234.00) / —
  */
-export const formatQboAmount = (amount: number): string => {
+export type NegativeFormat = 'parentheses' | 'minus';
+
+export const formatQboAmount = (
+  amount: number, negativeFormat: NegativeFormat = 'parentheses',
+): string => {
   const value = Math.round((Number(amount) || 0) * 100) / 100;
   if (value === 0) return '—';
   const formatted = Math.abs(value).toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-  return value < 0 ? `(${formatted})` : formatted;
+  if (value >= 0) return formatted;
+  return negativeFormat === 'minus' ? `-${formatted}` : `(${formatted})`;
 };
 
 const MONTHS = [

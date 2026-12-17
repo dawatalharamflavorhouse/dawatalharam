@@ -157,7 +157,7 @@ const Sidebar: React.FC = () => {
 
       {/* Sidebar */}
       <aside className={cn(
-        "fixed top-0 left-0 h-full bg-white border-r border-slate-200 z-40 transition-all duration-300 flex flex-col",
+        "fixed top-0 left-0 h-full bg-sidebar border-r border-violet-900 z-40 transition-all duration-300 flex flex-col text-amber-50",
         collapsed ? "w-20" : "w-64",
         mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
       )}>
@@ -173,11 +173,11 @@ const Sidebar: React.FC = () => {
                     <img src="/icon.svg" alt="Dawat Al-Haram – Flavour House" className="w-full h-full object-cover" />
                   )}
                 </div>
-                <span className="text-base font-bold text-slate-900 tracking-tight leading-tight">{shopName}</span>
+                <span className="text-base font-bold text-amber-50 tracking-tight leading-tight font-display">{shopName}</span>
               </div>
             )}
             <button
-              className="hidden lg:block p-1.5 hover:bg-slate-100 rounded-lg text-slate-400"
+              className="hidden lg:block p-1.5 hover:bg-white/10 rounded-lg text-amber-200/70"
               onClick={() => setCollapsed(!collapsed)}
             >
               {collapsed ? <ChevronRight size={20} /> : <ChevronLeft size={20} />}
@@ -195,8 +195,8 @@ const Sidebar: React.FC = () => {
                   )}
                 </div>
               </div>
-              <h3 className="text-slate-900 font-bold text-lg leading-tight">{shopName}</h3>
-              <p className="text-slate-500 text-xs mb-3 font-medium uppercase tracking-wider">Premium Management</p>
+              <h3 className="text-amber-50 font-bold text-lg leading-tight font-display">{shopName}</h3>
+              <p className="text-amber-200/70 text-xs mb-3 font-medium uppercase tracking-wider">Restaurant Management</p>
               <div className={cn("px-3 py-1 rounded-full text-[10px] font-bold flex items-center gap-1.5", connConfig.bg)}>
                 <div className={cn("w-1.5 h-1.5 rounded-full", connConfig.dot)}></div>
                 {connConfig.label}
@@ -217,7 +217,7 @@ const Sidebar: React.FC = () => {
                 "flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all group",
                 isActive
                   ? "bg-violet-600 text-white shadow-lg shadow-violet-600/20"
-                  : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+                  : "text-amber-100/70 hover:bg-white/10 hover:text-amber-50"
               )}
               onClick={() => setMobileOpen(false)}
             >
@@ -230,7 +230,7 @@ const Sidebar: React.FC = () => {
           ))}
 
           <div className="pt-4 pb-2">
-            <div className="h-px bg-slate-100 mx-2"></div>
+            <div className="h-px bg-white/10 mx-2"></div>
           </div>
 
           {filteredBottomNav.map((item) => (
@@ -242,7 +242,7 @@ const Sidebar: React.FC = () => {
                 "flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all group",
                 isActive
                   ? "bg-violet-600 text-white shadow-lg shadow-violet-600/20"
-                  : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+                  : "text-amber-100/70 hover:bg-white/10 hover:text-amber-50"
               )}
               onClick={() => setMobileOpen(false)}
             >
@@ -255,7 +255,7 @@ const Sidebar: React.FC = () => {
           ))}
 
           <div className="pt-4 pb-2">
-            <div className="h-px bg-slate-100 mx-2"></div>
+            <div className="h-px bg-white/10 mx-2"></div>
           </div>
 
           {/* Settings */}
@@ -266,7 +266,7 @@ const Sidebar: React.FC = () => {
                 "flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all group",
                 isActive
                   ? "bg-violet-600 text-white shadow-lg shadow-violet-600/20"
-                  : "text-slate-500 hover:bg-slate-50 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white"
+                  : "text-amber-100/70 hover:bg-white/10 hover:text-amber-50"
               )}
               onClick={() => setMobileOpen(false)}
             >
@@ -281,7 +281,7 @@ const Sidebar: React.FC = () => {
           <button
             onClick={() => setIsDarkMode(!isDarkMode)}
             className={cn(
-              "w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all text-slate-500 hover:bg-slate-50 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white group",
+              "w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all text-amber-100/70 hover:bg-white/10 hover:text-amber-50 group",
               collapsed ? "justify-center" : ""
             )}
           >
@@ -296,7 +296,7 @@ const Sidebar: React.FC = () => {
           <button
             onClick={handleLogout}
             className={cn(
-              "w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all text-slate-500 hover:bg-rose-50 hover:text-rose-600 group",
+              "w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all text-amber-100/70 hover:bg-rose-900/40 hover:text-rose-200 group",
               collapsed ? "justify-center" : ""
             )}
           >

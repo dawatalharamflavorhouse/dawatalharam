@@ -10,7 +10,7 @@ const LoadingSpinner: React.FC<LoadingSpinnerProps> = ({ fullScreen, className }
   return (
     <div className={cn(
       "flex items-center justify-center",
-      fullScreen ? "fixed inset-0 bg-[#0f0f23] z-50" : "w-full h-full",
+      fullScreen ? "fixed inset-0 bg-[#171310] z-50" : "w-full h-full",
       className
     )}>
       <div className="relative w-16 h-16">

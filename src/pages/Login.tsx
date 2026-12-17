@@ -74,19 +74,19 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 selection:bg-violet-100 selection:text-violet-900 font-sans">
+    <div className="min-h-screen bg-[#171310] flex items-center justify-center p-4 selection:bg-violet-100 selection:text-violet-900 font-sans">
       <div className="w-full max-w-[440px]">
         {/* Logo Section */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-28 h-28 rounded-2xl bg-black shadow-md border border-amber-500/40 mb-6 overflow-hidden">
             <img src="/logo.svg" alt="Dawat Al-Haram – Flavour House Logo" className="w-full h-full object-cover" />
           </div>
-          <h1 className="text-2xl font-semibold text-slate-900 tracking-tight mb-2">
+          <h1 className="text-2xl font-semibold text-amber-50 tracking-tight mb-2 font-display">
             {view === 'login' && 'Sign in to Dawat Al-Haram – Flavour House'}
             {view === 'signup' && 'Create your account'}
             {view === 'reset' && 'Reset your password'}
           </h1>
-          <p className="text-slate-500 text-sm">
+          <p className="text-amber-200/70 text-sm">
             {view === 'login' && 'Welcome back! Please enter your details.'}
             {view === 'signup' && 'Start managing your restaurant today.'}
             {view === 'reset' && 'We\'ll email you instructions to reset your password.'}
@@ -94,7 +94,7 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
         </div>
 
         {/* Main Card */}
-        <div className="bg-white rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] border border-slate-200 p-8">
+        <div className="bg-card-bg rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.35)] border border-violet-900 p-8">
           <form onSubmit={handleSubmit} className="space-y-5">
             <fieldset disabled={isBusy} className="space-y-5 disabled:opacity-80 transition-opacity">
               {/* Email Input */}

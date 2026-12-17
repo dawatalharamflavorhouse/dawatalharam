@@ -64,8 +64,8 @@ const Settings: React.FC = () => {
         invoicePrefix: 'INV-',
         invoiceFooter: 'Thank you for your business!',
         lowStockThreshold: 5,
-        themeColor: '#8b5cf6',
-        accentColor: '#d946ef'
+        themeColor: '#171310',
+        accentColor: '#b08d2e'
       });
     }
   }, [settings]);

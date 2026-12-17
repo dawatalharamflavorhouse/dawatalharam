@@ -517,44 +517,44 @@ const Dashboard: React.FC = () => {
           <MetricCard
             title={`${cardPrefix} REVENUE`}
             value={formatCurrency(periodRevenue)}
-            icon={<DollarSign size={24} className="text-white" />}
+            icon={<DollarSign size={24} className="text-violet-700" />}
             colorClass="metric-card-violet shadow-violet-500/20"
           />
           <MetricCard
             title={`${cardPrefix} GROSS PROFIT`}
             value={formatCurrency(periodProfit)}
-            icon={<TrendingUp size={24} className="text-white" />}
+            icon={<TrendingUp size={24} className="text-violet-700" />}
             colorClass="metric-card-orange shadow-orange-500/20"
           />
           <MetricCard
             title={`${cardPrefix} EXPENSES`}
             value={formatCurrency(periodExpenseTotal)}
-            icon={<Activity size={24} className="text-white" />}
+            icon={<Activity size={24} className="text-violet-700" />}
             colorClass="metric-card-red shadow-red-500/20"
           />
           <MetricCard
             title={`${cardPrefix} NET PROFIT`}
             value={formatCurrency(periodProfit - periodExpenseTotal)}
-            icon={<TrendingUp size={24} className="text-white" />}
+            icon={<TrendingUp size={24} className="text-violet-700" />}
             colorClass={periodProfit - periodExpenseTotal >= 0 ? "metric-card-emerald shadow-emerald-500/20" : "metric-card-red shadow-red-500/20"}
           />
           <MetricCard
             title={`${cardPrefix} CASH`}
             value={formatCurrency(periodCash)}
-            icon={<Banknote size={24} className="text-white" />}
+            icon={<Banknote size={24} className="text-violet-700" />}
             colorClass="metric-card-emerald shadow-emerald-500/20"
             extra={`+ ${formatCurrency(periodRecoveredCredit)} Recovered Credit`}
           />
           <MetricCard
             title={`${cardPrefix} ONLINE`}
             value={formatCurrency(periodOnline)}
-            icon={<RefreshCw size={24} className="text-white" />}
+            icon={<RefreshCw size={24} className="text-violet-700" />}
             colorClass="metric-card-cyan shadow-cyan-500/20"
           />
           <MetricCard
             title={`${cardPrefix} CREDIT`}
             value={formatCurrency(periodCredit)}
-            icon={<RefreshCw size={24} className="text-white" />}
+            icon={<RefreshCw size={24} className="text-violet-700" />}
             colorClass="metric-card-pink shadow-fuchsia-500/20"
           />
         </div>
@@ -584,33 +584,33 @@ const Dashboard: React.FC = () => {
               <AreaChart data={salesTrendData}>
                 <defs>
                   <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.1} />
-                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+                    <stop offset="5%" stopColor="#8f6f1f" stopOpacity={0.1} />
+                    <stop offset="95%" stopColor="#8f6f1f" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#f3efe4" vertical={false} />
                 <XAxis
                   dataKey="date"
-                  stroke="#94a3b8"
+                  stroke="#a89a7c"
                   fontSize={10}
                   tickLine={false}
                   axisLine={false}
                   dy={10}
                 />
                 <YAxis
-                  stroke="#94a3b8"
+                  stroke="#a89a7c"
                   fontSize={10}
                   tickLine={false}
                   axisLine={false}
                   tickFormatter={(value) => `${value / 1000}k`}
                 />
                 <Tooltip
-                  contentStyle={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                  contentStyle={{ backgroundColor: '#fff', border: '1px solid #e7e0cd', borderRadius: '12px', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
                 />
                 <Area
                   type="monotone"
                   dataKey="revenue"
-                  stroke="#3b82f6"
+                  stroke="#8f6f1f"
                   strokeWidth={3}
                   fillOpacity={1}
                   fill="url(#colorRevenue)"
@@ -618,7 +618,7 @@ const Dashboard: React.FC = () => {
                 <Area
                   type="monotone"
                   dataKey="transactions"
-                  stroke="#e879f9"
+                  stroke="#b84e30"
                   strokeWidth={3}
                   fill="none"
                 />
@@ -644,13 +644,13 @@ const Dashboard: React.FC = () => {
 
 const MetricCard: React.FC<{ title: string, value: string | number, icon: React.ReactNode, colorClass: string, extra?: string }> = ({ title, value, icon, colorClass, extra }) => (
   <div className={cn(colorClass, "rounded-2xl p-6 shadow-lg relative overflow-hidden group")}>
-    <div className="absolute top-4 right-4 p-3 bg-white/20 rounded-xl group-hover:scale-110 transition-transform duration-300">
+    <div className="absolute top-4 right-4 p-3 bg-violet-100 rounded-xl group-hover:scale-110 transition-transform duration-300">
       {icon}
     </div>
     <div className="relative z-10">
-      <p className="text-white/70 text-[10px] font-bold uppercase tracking-widest mb-1">{title}</p>
-      <p className="text-3xl font-bold text-white">{value}</p>
-      {extra && <p className="text-[10px] font-bold text-white/80 uppercase tracking-widest mt-2">{extra}</p>}
+      <p className="text-slate-500 text-[10px] font-bold uppercase tracking-widest mb-1">{title}</p>
+      <p className="text-3xl font-bold text-slate-900">{value}</p>
+      {extra && <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-2">{extra}</p>}
     </div>
   </div>
 );
