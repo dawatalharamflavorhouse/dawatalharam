@@ -956,7 +956,7 @@ const NewSale: React.FC = () => {
                   className={cn(
                     "rounded-2xl border px-3 py-4 text-left transition-all active:scale-[0.98] min-h-[68px]",
                     isActive
-                      ? "premium-dark border-amber-400/60 text-amber-50 shadow-lg shadow-black/25"
+                      ? "premium-dark border-amber-400/60 text-[#fffbeb] shadow-lg shadow-black/25"
                       : "premium-panel text-slate-700 hover:border-amber-400/70 hover:-translate-y-0.5"
                   )}
                 >
@@ -1037,7 +1037,7 @@ const NewSale: React.FC = () => {
             <div className="w-10 h-10 rounded-full bg-amber-400/15 border border-amber-400/40 flex items-center justify-center text-amber-300">
               <ShoppingCart size={20} />
             </div>
-            <h2 className="text-lg font-bold text-amber-50">Current Order</h2>
+            <h2 className="text-lg font-bold text-[#fffbeb]">Current Order</h2>
           </div>
           <span className="btn-gold px-3 py-1.5 rounded-full text-xs">
             {cart.reduce((acc, i) => acc + i.quantity, 0)} Items
@@ -1363,7 +1363,7 @@ const NewSale: React.FC = () => {
                           )}
                         >
                           <span className="block text-lg font-black">{option.label === 'Full' && dish.sizeType === 'kg' ? 'Full (1kg)' : option.label}</span>
-                          <span className={cn("block text-sm font-bold mt-0.5", selectedSize === option.label ? "text-violet-100" : "text-slate-400")}>
+                          <span className={cn("block text-sm font-bold mt-0.5", selectedSize === option.label ? "text-[#ede9fe]" : "text-slate-400")}>
                             {formatCurrency(option.price)}
                           </span>
                         </button>
@@ -1380,7 +1380,7 @@ const NewSale: React.FC = () => {
                           )}
                         >
                           <span className="block text-lg font-black">Custom Qty (kg)</span>
-                          <span className={cn("block text-sm font-bold mt-0.5", isCustomKg ? "text-violet-100" : "text-slate-400")}>
+                          <span className={cn("block text-sm font-bold mt-0.5", isCustomKg ? "text-[#ede9fe]" : "text-slate-400")}>
                             {customKgValid ? `${formatKg(customKg)} · ${formatCurrency(kgPrice(dish, customKg))}` : 'e.g. 1.5kg, charged pro-rata'}
                           </span>
                         </button>

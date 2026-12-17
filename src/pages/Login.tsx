@@ -81,12 +81,12 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
           <div className="inline-flex items-center justify-center w-32 h-32 rounded-full bg-black shadow-[0_20px_50px_-20px_rgba(212,175,90,.65)] border-2 border-amber-400/60 mb-6 overflow-hidden ring-8 ring-amber-400/10">
             <img src="/logo.svg" alt="Dawat Al-Haram – Flavour House Logo" className="w-full h-full object-cover" />
           </div>
-          <h1 className="text-2xl font-semibold text-amber-50 tracking-tight mb-2 font-display">
+          <h1 className="text-2xl font-semibold text-[#fffbeb] tracking-tight mb-2 font-display">
             {view === 'login' && 'Sign in to Dawat Al-Haram – Flavour House'}
             {view === 'signup' && 'Create your account'}
             {view === 'reset' && 'Reset your password'}
           </h1>
-          <p className="text-amber-200/70 text-sm">
+          <p className="text-[#fde68a]/70 text-sm">
             {view === 'login' && 'Welcome back! Please enter your details.'}
             {view === 'signup' && 'Start managing your restaurant today.'}
             {view === 'reset' && 'We\'ll email you instructions to reset your password.'}
@@ -99,12 +99,12 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
             <fieldset disabled={isBusy} className="space-y-5 disabled:opacity-80 transition-opacity">
               {/* Email Input */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-black uppercase tracking-[0.16em] text-amber-200/80">Email</label>
+                <label className="block text-xs font-black uppercase tracking-[0.16em] text-[#fde68a]/80">Email</label>
                 <input
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-white/[0.06] border border-amber-200/25 rounded-xl text-amber-50 text-sm placeholder-amber-100/35 focus:outline-none transition-shadow"
+                  className="w-full px-3.5 py-2.5 bg-white/[0.06] border border-[#fde68a]/25 rounded-xl text-[#fffbeb] text-sm placeholder-[#fef3c7]/35 focus:outline-none transition-shadow"
                   placeholder="Enter your email"
                   required
                 />
@@ -114,12 +114,12 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
               {view !== 'reset' && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="block text-xs font-black uppercase tracking-[0.16em] text-amber-200/80">Password</label>
+                    <label className="block text-xs font-black uppercase tracking-[0.16em] text-[#fde68a]/80">Password</label>
                     {view === 'login' && (
                       <button
                         type="button"
                         onClick={() => setView('reset')}
-                        className="text-sm font-bold text-amber-300 hover:text-amber-200 transition-colors focus:outline-none"
+                        className="text-sm font-bold text-amber-300 hover:text-[#fde68a] transition-colors focus:outline-none"
                       >
                         Forgot password?
                       </button>
@@ -130,7 +130,7 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
                       type={showPassword ? 'text' : 'password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="w-full px-3.5 py-2.5 bg-white/[0.06] border border-amber-200/25 rounded-xl text-amber-50 text-sm placeholder-amber-100/35 focus:outline-none transition-shadow"
+                      className="w-full px-3.5 py-2.5 bg-white/[0.06] border border-[#fde68a]/25 rounded-xl text-[#fffbeb] text-sm placeholder-[#fef3c7]/35 focus:outline-none transition-shadow"
                       placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢"
                       required
                     />
@@ -151,9 +151,9 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
                   <input 
                     type="checkbox" 
                     id="remember"
-                    className="w-4 h-4 rounded border-amber-200/40 bg-white/10 accent-amber-500 cursor-pointer transition-all" 
+                    className="w-4 h-4 rounded border-[#fde68a]/40 bg-white/10 accent-amber-500 cursor-pointer transition-all" 
                   />
-                  <label htmlFor="remember" className="text-sm text-amber-100/70 cursor-pointer select-none">Remember for 30 days</label>
+                  <label htmlFor="remember" className="text-sm text-[#fef3c7]/70 cursor-pointer select-none">Remember for 30 days</label>
                 </div>
               )}
 
@@ -175,24 +175,24 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
           {/* View Toggle */}
           <div className="mt-6 text-center">
             {view === 'login' ? (
-              <p className="text-sm text-amber-100/60">
+              <p className="text-sm text-[#fef3c7]/60">
                 Don't have an account?{' '}
                 <button
                   type="button"
                   onClick={() => setView('signup')}
                   disabled={isBusy}
-                  className="font-bold text-amber-300 hover:text-amber-200 transition-colors focus:outline-none"
+                  className="font-bold text-amber-300 hover:text-[#fde68a] transition-colors focus:outline-none"
                 >
                   Sign up
                 </button>
               </p>
             ) : (
-              <p className="text-sm text-amber-100/60">
+              <p className="text-sm text-[#fef3c7]/60">
                 <button
                   type="button"
                   onClick={() => setView('login')}
                   disabled={isBusy}
-                  className="font-bold text-amber-200 hover:text-amber-50 focus:outline-none flex items-center justify-center gap-1 w-full"
+                  className="font-bold text-[#fde68a] hover:text-[#fffbeb] focus:outline-none flex items-center justify-center gap-1 w-full"
                 >
                   â† Back to login
                 </button>

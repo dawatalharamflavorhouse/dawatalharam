@@ -861,7 +861,7 @@ export function SyncEngine() {
                   ].filter(Boolean).join(' · ')}
             </span>
             {!isSyncing && (lastError || failedItems.length > 0) && (
-              <AlertTriangle size={14} className="text-yellow-200" />
+              <AlertTriangle size={14} className="text-[#fef08a]" />
             )}
           </button>
         </div>

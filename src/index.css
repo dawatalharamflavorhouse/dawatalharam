@@ -328,6 +328,10 @@ button.bg-violet-600:hover, a.bg-violet-600:hover { filter: brightness(1.06); }
 /* (localStorage 'theme'), applied before paint in index.html.        */
 /* Token overrides invert the warm neutral scale so every utility     */
 /* class (bg-slate-50, text-slate-900, borders...) flips together.   */
+/* WARNING: light shades (amber-50/100/200 etc.) become dark surfaces */
+/* here, so never use them as TEXT on always-dark .premium-dark       */
+/* surfaces (top nav tabs, login, dashboard header) — use explicit    */
+/* cream hex (text-[#fffbeb] / text-[#fef3c7]) there instead.         */
 /* ================================================================== */
 html.dark {
   --color-content-bg: #14100c;

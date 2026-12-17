@@ -463,7 +463,7 @@ const Settings: React.FC = () => {
               <div className="bg-gradient-to-br from-violet-600 to-fuchsia-600 rounded-2xl p-8 text-white shadow-xl shadow-violet-600/20 relative overflow-hidden">
                 <div className="relative z-10 space-y-4 max-w-lg">
                   <h4 className="text-2xl font-bold">Install Dawat Al-Haram – Flavour House on your phone</h4>
-                  <p className="text-violet-50 text-sm leading-relaxed">
+                  <p className="text-[#f5f3ff] text-sm leading-relaxed">
                     Access your shop management system directly from your home screen just like a native app.
                     Loads faster, works offline for basic tasks, and provides a full-screen experience.
                   </p>

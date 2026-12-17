@@ -397,27 +397,27 @@ const Dashboard: React.FC = () => {
             <Activity size={24} />
           </div>
           <div>
-            <h1 className="text-3xl font-bold text-amber-50 tracking-tight">
+            <h1 className="text-3xl font-bold text-[#fffbeb] tracking-tight">
               {(() => {
                 const h = new Date().getHours();
                 return h < 12 ? 'Good Morning' : h < 17 ? 'Good Afternoon' : 'Good Evening';
               })()} — Welcome back, Boss
             </h1>
-            <p className="text-amber-100/65 text-sm">
+            <p className="text-[#fef3c7]/65 text-sm">
               Restaurant Management • Dawat Al-Haram – Flavour House
-              <span className="ml-3 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-400/15 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold uppercase tracking-widest">
+              <span className="ml-3 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-400/15 border border-emerald-400/40 text-[#a7f3d0] text-[10px] font-bold uppercase tracking-widest">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Online
               </span>
             </p>
             <div className="flex items-center gap-3 mt-2">
               <button
                 onClick={handleRefreshAll}
-                className="bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 border border-amber-400/30 px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1.5 transition-colors"
+                className="bg-amber-400/15 hover:bg-amber-400/25 text-[#fde68a] border border-amber-400/30 px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1.5 transition-colors"
               >
                 <RefreshCw size={10} />
                 Refresh Data
               </button>
-              <span className="bg-white/10 text-amber-100/80 border border-white/15 px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1.5">
+              <span className="bg-white/10 text-[#fef3c7]/80 border border-white/15 px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1.5">
                 <Clock size={10} />
                 PKT (UTC+5)
               </span>
@@ -429,25 +429,25 @@ const Dashboard: React.FC = () => {
           <div className="flex items-center gap-2 bg-white/10 border border-amber-400/25 p-1 rounded-full">
             <button
               onClick={() => { setActivePeriod('daily'); setStartDateStr(''); setEndDateStr(''); }}
-              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'daily' ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#1c1508] shadow-sm' : 'text-amber-100/65 hover:text-amber-50'}`}
+              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'daily' ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#1c1508] shadow-sm' : 'text-[#fef3c7]/65 hover:text-[#fffbeb]'}`}
             >
               Today
             </button>
             <button
               onClick={() => { setActivePeriod('yesterday'); setStartDateStr(''); setEndDateStr(''); }}
-              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'yesterday' ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#1c1508] shadow-sm' : 'text-amber-100/65 hover:text-amber-50'}`}
+              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'yesterday' ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#1c1508] shadow-sm' : 'text-[#fef3c7]/65 hover:text-[#fffbeb]'}`}
             >
               Yesterday
             </button>
             <button
               onClick={() => { setActivePeriod('weekly'); setStartDateStr(''); setEndDateStr(''); }}
-              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'weekly' ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#1c1508] shadow-sm' : 'text-amber-100/65 hover:text-amber-50'}`}
+              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'weekly' ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#1c1508] shadow-sm' : 'text-[#fef3c7]/65 hover:text-[#fffbeb]'}`}
             >
               This Week
             </button>
             <button
               onClick={() => { setActivePeriod('monthly'); setStartDateStr(''); setEndDateStr(''); }}
-              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'monthly' ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#1c1508] shadow-sm' : 'text-amber-100/65 hover:text-amber-50'}`}
+              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'monthly' ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#1c1508] shadow-sm' : 'text-[#fef3c7]/65 hover:text-[#fffbeb]'}`}
             >
               This Month
             </button>

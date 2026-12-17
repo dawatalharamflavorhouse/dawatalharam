@@ -174,11 +174,11 @@ const TopNav: React.FC = () => {
     'relative flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-bold uppercase tracking-[0.08em] rounded-t-lg transition-colors whitespace-nowrap',
     active
       ? 'text-amber-300 after:absolute after:left-3 after:right-3 after:-bottom-[13px] after:h-[3px] after:rounded-full after:bg-gradient-to-r after:from-amber-300 after:to-amber-500'
-      : 'text-amber-100/65 hover:text-amber-50 hover:bg-amber-400/10'
+      : 'text-[#fef3c7]/85 hover:text-[#fffbeb] hover:bg-amber-400/10'
   );
 
   return (
-    <header ref={navRef} className="sticky top-0 z-40 premium-dark border-b border-amber-500/25 text-amber-50 shadow-[0_18px_40px_-24px_rgba(0,0,0,.85)]">
+    <header ref={navRef} className="sticky top-0 z-40 premium-dark border-b border-amber-500/25 text-[#fffbeb] shadow-[0_18px_40px_-24px_rgba(0,0,0,.85)]">
       <div className="max-w-[1600px] mx-auto px-4 lg:px-8">
         <div className="flex items-center gap-3 h-16">
           {/* Logo + name */}
@@ -192,7 +192,7 @@ const TopNav: React.FC = () => {
                 )}
               </div>
             </div>
-            <span className="text-base font-bold text-amber-50 tracking-tight leading-tight font-display truncate max-w-[180px] xl:max-w-none">
+            <span className="text-base font-bold text-[#fffbeb] tracking-tight leading-tight font-display truncate max-w-[180px] xl:max-w-none">
               {shopName}
             </span>
           </div>
@@ -212,7 +212,7 @@ const TopNav: React.FC = () => {
                   <ChevronDown size={14} className={cn('transition-transform', openMenu === tab.name && 'rotate-180')} />
                 </button>
                 {openMenu === tab.name && (
-                  <div role="menu" className="absolute left-0 top-full mt-3 w-60 rounded-2xl border border-amber-500/30 bg-[#fffaf0] dark:bg-[#241c14] text-stone-800 dark:text-amber-50 shadow-2xl shadow-black/40 p-1.5 z-50">
+                  <div role="menu" className="absolute left-0 top-full mt-3 w-60 rounded-2xl border border-amber-500/30 bg-[#fffaf0] dark:bg-[#241c14] text-stone-800 dark:text-[#fffbeb] shadow-2xl shadow-black/40 p-1.5 z-50">
                     {tab.items.map((item) => (
                       <NavLink
                         key={item.path}
@@ -241,7 +241,7 @@ const TopNav: React.FC = () => {
 
           {/* Right side: connectivity, theme, sign out, mobile toggle */}
           <div className="flex items-center gap-2 ml-auto shrink-0">
-            <span className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] border border-amber-500/20 text-[10px] font-bold uppercase tracking-wider text-amber-100/80">
+            <span className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] border border-amber-500/20 text-[10px] font-bold uppercase tracking-wider text-[#fef3c7]/80">
               <span className={cn('w-1.5 h-1.5 rounded-full', connConfig.dot)} />
               {connConfig.label}
             </span>
@@ -250,14 +250,14 @@ const TopNav: React.FC = () => {
               onClick={() => setIsDarkMode(!isDarkMode)}
               aria-label={isDarkMode ? 'Light Mode' : 'Dark Mode'}
               title={isDarkMode ? 'Light Mode' : 'Dark Mode'}
-              className="p-2 rounded-lg text-amber-100/70 hover:bg-white/10 hover:text-amber-50 transition-colors"
+              className="p-2 rounded-lg text-[#fef3c7]/70 hover:bg-white/10 hover:text-[#fffbeb] transition-colors"
             >
               {isDarkMode ? <Sun size={18} /> : <Moon size={18} />}
             </button>
             <button
               type="button"
               onClick={handleLogout}
-              className="flex items-center gap-2 px-3 py-2 rounded-xl border border-amber-400/50 text-amber-200 text-[12px] font-bold uppercase tracking-[0.08em] hover:bg-amber-400/15 hover:text-amber-100 transition-colors"
+              className="flex items-center gap-2 px-3 py-2 rounded-xl border border-amber-400/50 text-[#fde68a] text-[12px] font-bold uppercase tracking-[0.08em] hover:bg-amber-400/15 hover:text-[#fef3c7] transition-colors"
             >
               <LogOut size={16} />
               <span className="hidden sm:inline">Sign out</span>
@@ -290,7 +290,7 @@ const TopNav: React.FC = () => {
                       'flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-bold uppercase tracking-[0.08em] transition-colors',
                       isPathActive(item.path, item.alsoActive)
                         ? 'bg-gradient-to-r from-amber-300 to-amber-500 text-[#1c1508]'
-                        : 'text-amber-100/75 hover:bg-amber-400/10 hover:text-amber-50'
+                        : 'text-[#fef3c7]/90 hover:bg-amber-400/10 hover:text-[#fffbeb]'
                     )}
                   >
                     <item.icon size={18} className="shrink-0" />
@@ -308,7 +308,7 @@ const TopNav: React.FC = () => {
                 'flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-bold uppercase tracking-[0.08em] transition-colors',
                 isTabActive(tab)
                   ? 'bg-gradient-to-r from-amber-300 to-amber-500 text-[#1c1508]'
-                  : 'text-amber-100/75 hover:bg-amber-400/10 hover:text-amber-50'
+                  : 'text-[#fef3c7]/90 hover:bg-amber-400/10 hover:text-[#fffbeb]'
               )}
             >
               {tab.icon && <tab.icon size={18} className="shrink-0" />}

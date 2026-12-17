@@ -34,3 +34,27 @@ test('dark tokens: surfaces, neutrals, status tints, tables, inputs flip', () =>
   // Print stays white in both modes.
   assert.ok(css.includes('@media print'));
 });
+
+// Regression: Talha could not see the top tabs in dark mode. The dark token
+// layer redefines --color-amber-50/100/200 as DARK surfaces (for bg tints),
+// so text-amber-50/100/200 on the always-dark premium header/login/dashboard
+// became dark-brown text on charcoal. Those surfaces must use explicit
+// cream hex text that the token layer cannot invert.
+test('dark mode: tabs and premium-dark surfaces use non-invertible cream text', () => {
+  const surfaces = [
+    'src/components/layout/TopNav.tsx',
+    'src/pages/Login.tsx',
+    'src/pages/Dashboard.tsx',
+    'src/pages/NewSale.tsx',
+  ];
+  for (const file of surfaces) {
+    const src = readFileSync(file, 'utf8');
+    assert.ok(!/text-(amber|emerald|violet|yellow)-(50|100|200)\b/.test(src),
+      `${file} uses a light-shade text class the dark tokens invert to dark`);
+    assert.ok(!/hover:text-amber-(50|100|200)\b/.test(src), `${file} hover text inverts`);
+  }
+  // Inactive tab cream at readable opacity; active tab gold.
+  assert.ok(nav.includes('text-[#fef3c7]/85'));
+  assert.ok(nav.includes('text-amber-300'));
+  assert.ok(nav.includes('dark:text-[#fffbeb]')); // dropdown items
+});
