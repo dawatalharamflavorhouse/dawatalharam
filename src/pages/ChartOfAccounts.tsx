@@ -14,11 +14,12 @@ import {
 } from '../lib/coa';
 import { accountLedger, type LedgerEntry } from '../lib/ledger';
 import { isCoaConfigProduct, loadCoa, saveCoa } from '../lib/coaStore';
+import { coaDeleteBlockReason, inventoryItemDeleteBlockReason } from '../lib/editDelete';
 import type { AccountingData } from '../lib/accounting';
 import { readyMadeProducts } from '../lib/accounting';
 import {
   INGREDIENT_CATEGORY, INGREDIENT_UNITS, READY_MADE_CATEGORY, ingredientValue,
-  isIngredient, purchasedStock, purchasedValue, serializeRecipe,
+  isIngredient, parseRecipe, purchasedStock, purchasedValue, serializeRecipe,
 } from '../lib/recipes';
 
 // Chart of Accounts (QBO-style). Balances are computed from the same records
@@ -124,7 +125,8 @@ const ChartOfAccounts: React.FC = () => {
     let accounts: CoaAccount[];
     if (accountForm.id) {
       accounts = coa.accounts.map(a => a.id === accountForm.id
-        ? { ...a, name, detailType: accountForm.detailType.trim() || a.type,
+        ? { ...a, name, type: a.system ? a.type : accountForm.type,
+            detailType: accountForm.detailType.trim() || a.type,
             ...(accountForm.parentId ? { parentId: accountForm.parentId } : { parentId: undefined }) }
         : a);
     } else {
@@ -143,6 +145,107 @@ const ChartOfAccounts: React.FC = () => {
     if (!coa || account.system) return;
     const accounts = coa.accounts.map(a => a.id === account.id ? { ...a, active: !a.active } : a);
     await persist({ ...coa, accounts }, account.active ? `"${account.name}" deactivated.` : `"${account.name}" reactivated.`);
+  };
+
+  const deleteAccount = async (account: CoaAccount) => {
+    if (!coa) return;
+    const reason = coaDeleteBlockReason({
+      system: account.system,
+      balance: balances[account.id] || 0,
+      childCount: coa.accounts.filter(a => a.parentId === account.id).length,
+      linkedItemCount: Object.values(coa.itemLinks)
+        .filter((l: any) => l.inventoryAccountId === account.id || l.cogsAccountId === account.id).length,
+      transactionCount: (data?.expenses || []).filter((e: any) => e.category === account.name).length,
+    });
+    if (reason) {
+      if (!account.system && account.active
+        && window.confirm(`"${account.name}" cannot be deleted.\n\n${reason}\n\nDeactivate it instead? It will be hidden from selects and reports lists.`)) {
+        await toggleActive(account);
+      } else {
+        toast.error(reason, { duration: 8000 });
+      }
+      return;
+    }
+    if (!window.confirm(`Delete account "${account.name}" (${account.type})? It has no balance or transactions. This cannot be undone.`)) return;
+    await persist(
+      { ...coa, accounts: coa.accounts.filter(a => a.id !== account.id) },
+      `Account "${account.name}" deleted.`,
+    );
+  };
+
+  const editItem = async (product: any) => {
+    if (!coa || saving) return;
+    const name = window.prompt('Item name', product.name)?.trim();
+    if (!name) return;
+    const unit = window.prompt('Unit (kg, litre, piece...)', product.unit || 'kg')?.trim() || product.unit;
+    if (name === product.name && unit === product.unit) return;
+    if ((data?.products || []).some((p: any) =>
+      p.id !== product.id && (p.name || '').toLowerCase() === name.toLowerCase())) {
+      toast.error(`"${name}" already exists.`); return;
+    }
+    setSaving(true);
+    try {
+      const { data: updated, error } = await supabase.from('products')
+        .update({ name, unit, updatedAt: new Date().toISOString() })
+        .eq('id', product.id).select('*').single();
+      if (error) throw new Error(error.message);
+      await db.products.put(updated as any);
+      // Rename its ledger account to match (Inventory - <name>).
+      const ledgerId = itemAccountId(product.id);
+      const nextCoa = {
+        ...coa,
+        accounts: coa.accounts.map(a => a.id === ledgerId
+          && a.name === `Inventory - ${product.name}`
+          ? { ...a, name: `Inventory - ${name}` } : a),
+      };
+      if (JSON.stringify(nextCoa.accounts) !== JSON.stringify(coa.accounts)) {
+        const id = await saveCoa(shopId!, rowId, nextCoa);
+        setRowId(id); setCoa(nextCoa);
+      }
+      toast.success(`Item updated to "${name}" (${unit}).`);
+      await load();
+    } catch (e: any) {
+      toast.error(e?.message || 'Item could not be updated.');
+    } finally { setSaving(false); }
+  };
+
+  const deleteItem = async (product: any, kind: 'ingredient' | 'readyMade', qty: number, value: number) => {
+    if (!coa || !shopId || saving) return;
+    if (kind === 'readyMade' && product.category !== READY_MADE_CATEGORY) {
+      toast.error(`"${product.name}" is a menu dish and cannot be deleted here. Switch it to Cooked mode in Recipes, or set opening stock to zero.`, { duration: 8000 });
+      return;
+    }
+    const usedIn = (data?.products || [])
+      .filter((p: any) => p.id !== product.id)
+      .filter((p: any) => {
+        const r = parseRecipe(p.brand);
+        return [...r.half, ...r.full, ...r.regular].some(l => l.ingredientId === product.id);
+      })
+      .map((p: any) => p.name);
+    const reason = inventoryItemDeleteBlockReason(qty, value, usedIn);
+    if (reason) { toast.error(reason, { duration: 8000 }); return; }
+    if (!window.confirm(
+      `Delete inventory item "${product.name}" and its ledger account "Inventory - ${product.name}"?\n`
+      + 'Stock is zero, so Balance Sheet inventory does not change. Purchase/sale history records stay.')) return;
+    setSaving(true);
+    try {
+      const { error } = await supabase.from('products').delete().eq('id', product.id);
+      if (error) throw new Error(error.message);
+      await db.products.delete(product.id);
+      const ledgerId = itemAccountId(product.id);
+      const itemLinks = { ...coa.itemLinks };
+      delete itemLinks[product.id];
+      const nextCoa = {
+        ...coa, itemLinks,
+        accounts: coa.accounts.filter(a => a.id !== ledgerId),
+      };
+      const id = await saveCoa(shopId, rowId, nextCoa);
+      setRowId(id); setCoa(nextCoa);
+      toast.success(`"${product.name}" and its ledger account deleted.`);
+      await load();
+    } catch (e: any) {
+      toast.error(e?.message || 'Item could not be deleted.');
+    } finally { setSaving(false); }
   };
 
   const createItem = async () => {
@@ -333,11 +436,15 @@ const ChartOfAccounts: React.FC = () => {
                           detailType: account.detailType, parentId: account.parentId || '',
                         })}>Edit</button>
                       {!account.system && (
-                        <button type="button" className="text-sm font-bold text-slate-500"
+                        <button type="button" className="text-sm font-bold text-slate-500 mr-3"
                           onClick={() => toggleActive(account)}>
                           {account.active ? 'Deactivate' : 'Reactivate'}
                         </button>
                       )}
+                      <button type="button" className="text-sm font-bold text-rose-600"
+                        onClick={() => deleteAccount(account)}>
+                        Delete
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -359,7 +466,7 @@ const ChartOfAccounts: React.FC = () => {
           <table className="w-full text-left border-collapse min-w-[820px]">
             <thead>
               <tr className="text-slate-400 text-[10px] uppercase tracking-widest border-b border-slate-100">
-                {['Item', 'Kind', 'Stock', 'WAC', 'Value', 'Inventory Account', 'COGS Account'].map(h => (
+                {['Item', 'Kind', 'Stock', 'WAC', 'Value', 'Inventory Account', 'COGS Account', 'Actions'].map(h => (
                   <th key={h} className="py-2.5 px-3 font-bold">{h}</th>
                 ))}
               </tr>
@@ -388,11 +495,17 @@ const ChartOfAccounts: React.FC = () => {
                         {cogsAccounts(coa).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                       </select>
                     </td>
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <button type="button" className="text-sm font-bold text-violet-600 mr-3"
+                        onClick={() => editItem(product)}>Edit</button>
+                      <button type="button" className="text-sm font-bold text-rose-600"
+                        onClick={() => deleteItem(product, kind, qty, value)}>Delete</button>
+                    </td>
                   </tr>
                 );
               })}
               {items.length === 0 && (
-                <tr><td colSpan={7} className="py-10 text-center text-slate-400 font-semibold">
+                <tr><td colSpan={8} className="py-10 text-center text-slate-400 font-semibold">
                   No inventory items yet. Use New Inventory Item above, or load ingredients in Recipes.
                 </td></tr>
               )}
@@ -478,7 +591,7 @@ const ChartOfAccounts: React.FC = () => {
               </div>
               <div>
                 <label className={labelCls}>Account Type</label>
-                <select className={inputCls} value={accountForm.type} disabled={!!accountForm.id}
+                <select className={inputCls} value={accountForm.type} disabled={!!accountForm.id && coa.accounts.find(a => a.id === accountForm.id)?.system}
                   onChange={e => setAccountForm({ ...accountForm, type: e.target.value as AccountType })}>
                   {ACCOUNT_TYPES.map(t => <option key={t} value={t}>{t === 'Cash' ? 'Cash (Cash on hand)' : t}</option>)}
                 </select>

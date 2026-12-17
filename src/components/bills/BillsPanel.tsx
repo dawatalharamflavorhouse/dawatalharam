@@ -1,18 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Plus, X, Search, Trash2, ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react';
+import { Plus, X, Search, Trash2, Edit2, ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
 import { db, type ExpenseRow, type FinanceAccountRow } from '../../lib/db';
 import { buildActorMeta } from '../../lib/actor';
 import { formatCurrency, cn } from '../../lib/utils';
-import { recordPayout, type ActorMeta } from '../../lib/financeAccounts';
+import { recordPayout, reverseFinanceTransaction, type ActorMeta } from '../../lib/financeAccounts';
+import { validateBillEdit } from '../../lib/editDelete';
 import { serializeBill, toBill, type Bill } from '../../lib/bills';
 import InventoryPurchaseFields, {
   emptyPurchaseLine, purchaseDraftTotal, type PurchaseLineDraft,
 } from '../inventory/InventoryPurchaseFields';
 import {
-  inventoryItemOptions, recordInventoryPurchase, reverseInventoryPurchase,
+  adjustInventoryBill, inventoryItemOptions, recordInventoryPurchase, reverseInventoryPurchase,
 } from '../../lib/inventoryPurchaseService';
 import { purchaseSummary } from '../../lib/inventory';
 import { friendlyError } from '../../lib/errors';
@@ -44,6 +45,8 @@ const BillsPanel: React.FC<{
   const [statusFilter, setStatusFilter] = useState('all');
   const [showAdd, setShowAdd] = useState(false);
   const [payFor, setPayFor] = useState<Bill | null>(null);
+  const [editingBill, setEditingBill] = useState<Bill | null>(null);
+  const [editPayment, setEditPayment] = useState<{ bill: Bill; payment: Bill['data']['payments'][number] } | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
@@ -84,7 +87,83 @@ const BillsPanel: React.FC<{
     };
   };
 
+  const openEdit = (bill: Bill) => {
+    setEditingBill(bill);
+    setForm({
+      vendor: bill.data.vendor, billDate: bill.billDate.slice(0, 10),
+      dueDate: bill.data.dueDate || '', category: bill.category,
+      description: bill.data.description || '', amount: String(bill.total),
+      kind: bill.data.kind === 'inventory' ? 'inventory' : 'expense',
+    });
+    setPurchaseLines((bill.data.purchaseLines || []).map(l => ({
+      productId: l.productId, qty: String(l.qty), rate: String(l.rate),
+    })));
+    setShowAdd(true);
+  };
+
+  const closeBillForm = () => {
+    setShowAdd(false);
+    setEditingBill(null);
+    setForm({ vendor: '', billDate: todayStr(), dueDate: '', category: 'Utilities', description: '', amount: '', kind: 'expense' });
+    setPurchaseLines([]);
+  };
+
+  const updateBill = async () => {
+    if (!shopId || !editingBill || saving) return;
+    const bill = editingBill;
+    if (!form.vendor.trim()) { toast.error('Vendor / payee is required.'); return; }
+    if (!form.billDate) { toast.error('Bill date is required.'); return; }
+    setSaving(true);
+    try {
+      if (bill.data.kind === 'inventory') {
+        const lines = purchaseLines
+          .filter(l => l.productId && (parseFloat(l.qty) || 0) > 0)
+          .map(l => ({ productId: l.productId, qty: parseFloat(l.qty) || 0, rate: parseFloat(l.rate) || 0 }));
+        if (lines.length === 0) { toast.error('Add at least one inventory item with quantity and rate.'); return; }
+        const expenseRow = expenses.find(e => e.id === bill.id);
+        if (!expenseRow) throw new Error('Bill record not found locally. Refresh and try again.');
+        const result = await adjustInventoryBill({
+          shopId, actor: buildActor(), expense: expenseRow,
+          vendor: form.vendor, description: form.description.trim() || undefined,
+          date: form.billDate, dueDate: form.dueDate || form.billDate, lines,
+        });
+        toast.success(`Bill updated: total ${formatCurrency(result.total)}, paid ${formatCurrency(bill.paid)}, balance ${formatCurrency(Math.max(0, result.total - bill.paid))}. Stock/WAC adjusted.`);
+      } else {
+        const amount = Number(form.amount);
+        if (!Number.isInteger(amount)) { toast.error('Bill amount must be whole rupees.'); return; }
+        const invalid = validateBillEdit(amount, bill.paid);
+        if (invalid) { toast.error(invalid); return; }
+        const updatedData = {
+          ...bill.data, vendor: form.vendor.trim(),
+          dueDate: form.dueDate || form.billDate,
+          description: form.description.trim(),
+        };
+        const now = new Date().toISOString();
+        const billDateIso = new Date(`${form.billDate}T00:00:00`).toISOString();
+        const { error } = await supabase.from('expenses')
+          .update({
+            category: form.category, amount, expenseDate: billDateIso,
+            description: serializeBill(updatedData), updatedAt: now,
+          })
+          .eq('id', bill.id);
+        if (error) throw new Error(error.message);
+        const local = await db.expenses.get(bill.id);
+        if (local) {
+          await db.expenses.put({
+            ...local, category: form.category, amount, expenseDate: billDateIso,
+            description: serializeBill(updatedData), updatedAt: now,
+          });
+        }
+        toast.success(`Bill updated: total ${formatCurrency(amount)}, paid ${formatCurrency(bill.paid)}, balance ${formatCurrency(Math.max(0, amount - bill.paid))}. P&L expense follows the new total/date.`);
+      }
+      closeBillForm();
+    } catch (e: any) {
+      toast.error(friendlyError(e, 'The bill could not be updated.'));
+    } finally { setSaving(false); }
+  };
+
   const createBill = async () => {
+    if (editingBill) { await updateBill(); return; }
     if (!shopId || saving) return;
     if (form.kind === 'inventory') {
       if (!form.vendor.trim()) { toast.error('Vendor / supplier is required.'); return; }
@@ -221,30 +300,125 @@ const BillsPanel: React.FC<{
     } finally { setSaving(false); }
   };
 
-  const deleteBill = async (bill: Bill) => {
-    if (bill.data.payments.length > 0) {
-      toast.error('A bill with payments cannot be deleted. Reverse the payments first.');
+  const reversePayment = async (bill: Bill, payment: Bill['data']['payments'][number]) => {
+    if (!shopId) throw new Error('Shop not loaded.');
+    if (payment.txId) {
+      await reverseFinanceTransaction({
+        shopId, originalTxId: payment.txId,
+        reason: `Bill payment reversed (edit/delete): ${bill.data.vendor} Rs ${payment.amount} on ${payment.date}`,
+        actor: buildActor(),
+      });
+    }
+  };
+
+  const deletePayment = async (bill: Bill, payment: Bill['data']['payments'][number]) => {
+    if (!shopId || saving) return;
+    if (!window.confirm(
+      `Delete payment of ${formatCurrency(payment.amount)} on ${payment.date} from ${payment.accountName}?\n`
+      + `Cash/bank will be restored and the bill balance will increase by ${formatCurrency(payment.amount)}.`)) return;
+    setSaving(true);
+    try {
+      await reversePayment(bill, payment);
+      const updatedData = {
+        ...bill.data,
+        payments: bill.data.payments.filter(p => p.id !== payment.id),
+      };
+      const now = new Date().toISOString();
+      const { error } = await supabase.from('expenses')
+        .update({ description: serializeBill(updatedData), updatedAt: now })
+        .eq('id', bill.id);
+      if (error) throw new Error(error.message);
+      const local = await db.expenses.get(bill.id);
+      if (local) await db.expenses.put({ ...local, description: serializeBill(updatedData), updatedAt: now });
+      toast.success('Payment deleted: cash/bank restored, payable increased.');
+    } catch (e: any) {
+      toast.error(friendlyError(e, 'The payment could not be deleted.'));
+    } finally { setSaving(false); }
+  };
+
+  const saveEditedPayment = async () => {
+    if (!shopId || !editPayment || saving) return;
+    const { bill, payment } = editPayment;
+    const amount = Number(pay.amount);
+    const account = accounts.find(a => a.id === pay.accountId);
+    if (!(amount > 0) || !Number.isInteger(amount)) {
+      toast.error('Payment amount must be whole rupees above 0.'); return;
+    }
+    if (amount > bill.balance + payment.amount) {
+      toast.error(`Payment cannot exceed bill total ${formatCurrency(bill.total)} (other payments ${formatCurrency(bill.paid - payment.amount)}).`);
       return;
     }
-    const isInventory = bill.data.kind === 'inventory';
-    if (!window.confirm(isInventory
-      ? `Delete unpaid inventory purchase bill from ${bill.data.vendor} (${formatCurrency(bill.total)})? Purchased stock will be reversed.`
-      : `Delete unpaid bill from ${bill.data.vendor} (${formatCurrency(bill.total)})? Its expense will leave the P&L.`)) return;
+    if (!account) { toast.error('Select the cash/bank account.'); return; }
+    if (!window.confirm(
+      `Edit payment ${formatCurrency(payment.amount)} (${payment.date}, ${payment.accountName}) `
+      + `to ${formatCurrency(amount)} (${pay.date}, ${account.name})? The old payment is reversed and the new one recorded.`)) return;
+    setSaving(true);
     try {
+      await reversePayment(bill, payment);
+      const { txId } = await recordPayout({
+        shopId, accountId: account.id, amount,
+        paidTo: bill.data.vendor || 'Vendor', category: 'supplierPayment',
+        description: bill.data.kind === 'inventory'
+          ? `Inventory purchase payment: ${bill.data.vendor} — ${purchaseSummary(bill.data.purchaseLines || [])} (bill ${bill.id.slice(-6).toUpperCase()})`
+          : `Bill payment: ${bill.data.vendor} — ${bill.data.description || bill.category} (bill ${bill.id.slice(-6).toUpperCase()})`,
+        notes: pay.note.trim() || null,
+        occurredAt: new Date(`${pay.date}T00:00:00`).toISOString(),
+        actor: buildActor(),
+      });
+      const updatedData = {
+        ...bill.data,
+        payments: bill.data.payments.map(p => p.id === payment.id
+          ? { ...p, amount, accountId: account.id, accountName: account.name, date: pay.date, note: pay.note.trim(), txId }
+          : p),
+      };
+      const now = new Date().toISOString();
+      const { error } = await supabase.from('expenses')
+        .update({ description: serializeBill(updatedData), updatedAt: now })
+        .eq('id', bill.id);
+      if (error) throw new Error(error.message);
+      const local = await db.expenses.get(bill.id);
+      if (local) await db.expenses.put({ ...local, description: serializeBill(updatedData), updatedAt: now });
+      toast.success('Payment updated: old payment reversed, new payment recorded.');
+      setEditPayment(null);
+    } catch (e: any) {
+      toast.error(friendlyError(e, 'The payment could not be edited.'));
+    } finally { setSaving(false); }
+  };
+
+  const deleteBill = async (bill: Bill) => {
+    if (!shopId || saving) return;
+    const isInventory = bill.data.kind === 'inventory';
+    const paymentsNote = bill.data.payments.length > 0
+      ? `\n\n${bill.data.payments.length} payment(s) totalling ${formatCurrency(bill.paid)} will be reversed first `
+        + `(${bill.data.payments.map(p => `${formatCurrency(p.amount)} on ${p.date} from ${p.accountName}`).join('; ')}), restoring cash/bank.`
+      : '';
+    if (!window.confirm(
+      `Delete bill from ${bill.data.vendor} (${formatCurrency(bill.total)})?\n`
+      + (isInventory
+        ? 'Purchased stock will be reversed and the payable removed.'
+        : 'Its expense will leave the P&L and the payable will be removed.')
+      + paymentsNote)) return;
+    setSaving(true);
+    try {
+      for (const payment of bill.data.payments) {
+        await reversePayment(bill, payment);
+      }
       if (isInventory) {
         const expenseRow = expenses.find(e => e.id === bill.id);
-        if (!expenseRow || !shopId) throw new Error('Bill record not found locally. Refresh and try again.');
-        await reverseInventoryPurchase({ shopId, actor: buildActor(), expense: expenseRow });
-        toast.success('Inventory purchase bill deleted and stock reversed.');
+        if (!expenseRow) throw new Error('Bill record not found locally. Refresh and try again.');
+        await reverseInventoryPurchase({
+          shopId, actor: buildActor(), expense: expenseRow, paymentsAlreadyReversed: true,
+        });
+        toast.success('Inventory purchase bill deleted: payments reversed, stock reversed, payable removed.');
         return;
       }
       const { error } = await supabase.from('expenses').delete().eq('id', bill.id);
       if (error) throw new Error(error.message);
       await db.expenses.delete(bill.id);
-      toast.success('Bill deleted.');
+      toast.success('Bill deleted: payments reversed, payable and P&L expense removed.');
     } catch (e: any) {
       toast.error(friendlyError(e, 'The bill could not be deleted.'));
-    }
+    } finally { setSaving(false); }
   };
 
   return (
@@ -343,11 +517,19 @@ const BillsPanel: React.FC<{
                             Pay
                           </button>
                         )}
-                        {!isCashier && bill.data.payments.length === 0 && (
-                          <button type="button" aria-label="Delete bill" onClick={() => deleteBill(bill)}
-                            className="p-2 hover:bg-rose-50 rounded-lg text-slate-400 hover:text-rose-600">
-                            <Trash2 size={18} />
-                          </button>
+                        {!isCashier && (
+                          <>
+                            <button type="button" aria-label="Edit bill" title="Edit bill"
+                              onClick={() => openEdit(bill)}
+                              className="p-2 hover:bg-violet-50 rounded-lg text-slate-400 hover:text-violet-600">
+                              <Edit2 size={18} />
+                            </button>
+                            <button type="button" aria-label="Delete bill" title="Delete bill"
+                              onClick={() => deleteBill(bill)}
+                              className="p-2 hover:bg-rose-50 rounded-lg text-slate-400 hover:text-rose-600">
+                              <Trash2 size={18} />
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>
@@ -361,9 +543,28 @@ const BillsPanel: React.FC<{
                           : (
                             <ul className="mt-2 space-y-1.5">
                               {bill.data.payments.map(p => (
-                                <li key={p.id} className="text-sm text-slate-600">
-                                  <b className="text-slate-900">{formatCurrency(p.amount)}</b> on {p.date} from {p.accountName}
-                                  {p.note && <span className="text-slate-400"> — {p.note}</span>}
+                                <li key={p.id} className="text-sm text-slate-600 flex items-center gap-2">
+                                  <span>
+                                    <b className="text-slate-900">{formatCurrency(p.amount)}</b> on {p.date} from {p.accountName}
+                                    {p.note && <span className="text-slate-400"> — {p.note}</span>}
+                                  </span>
+                                  {!isCashier && (
+                                    <>
+                                      <button type="button" aria-label="Edit payment" title="Edit payment"
+                                        className="p-1 hover:bg-violet-50 rounded text-slate-400 hover:text-violet-600"
+                                        onClick={() => {
+                                          setEditPayment({ bill, payment: p });
+                                          setPay({ amount: String(p.amount), accountId: p.accountId, date: p.date, note: p.note || '' });
+                                        }}>
+                                        <Edit2 size={15} />
+                                      </button>
+                                      <button type="button" aria-label="Delete payment" title="Delete payment"
+                                        className="p-1 hover:bg-rose-50 rounded text-slate-400 hover:text-rose-600"
+                                        onClick={() => deletePayment(bill, p)}>
+                                        <Trash2 size={15} />
+                                      </button>
+                                    </>
+                                  )}
                                 </li>
                               ))}
                             </ul>
@@ -388,16 +589,19 @@ const BillsPanel: React.FC<{
           <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden max-h-[92vh] overflow-y-auto">
             <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
               <div>
-                <h2 className="text-xl font-bold text-slate-900">Add Bill (Payable)</h2>
+                <h2 className="text-xl font-bold text-slate-900">{editingBill ? `Edit Bill — ${editingBill.data.vendor}` : 'Add Bill (Payable)'}</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {form.kind === 'inventory'
+                  {editingBill
+                    ? `Paid so far ${formatCurrency(editingBill.paid)} — total cannot go below that. Payments and history are kept.`
+                    : form.kind === 'inventory'
                     ? 'Inventory in now at weighted average cost; pay supplier later in full or parts. No P&L expense.'
                     : 'Expense hits P&L on bill date; pay later in full or parts.'}
                 </p>
               </div>
-              <button type="button" onClick={() => setShowAdd(false)} className="p-2 hover:bg-slate-100 rounded-xl text-slate-400"><X size={20} /></button>
+              <button type="button" onClick={closeBillForm} className="p-2 hover:bg-slate-100 rounded-xl text-slate-400"><X size={20} /></button>
             </div>
             <div className="p-6 space-y-4">
+              {!editingBill && (
               <div className="flex bg-slate-100 rounded-2xl p-1">
                 {([['expense', 'Expense Bill'], ['inventory', 'Inventory Purchase']] as const).map(([key, label]) => (
                   <button key={key} type="button"
@@ -413,6 +617,7 @@ const BillsPanel: React.FC<{
                   </button>
                 ))}
               </div>
+              )}
               <div>
                 <label className={labelCls}>Vendor / Payee</label>
                 <input className={inputCls} value={form.vendor} autoFocus placeholder="e.g. City Gas Co"
@@ -456,9 +661,59 @@ const BillsPanel: React.FC<{
               </div>
               <button type="button" onClick={createBill} disabled={saving}
                 className="w-full h-14 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-[20px] disabled:opacity-50">
-                {saving ? 'Saving...' : form.kind === 'inventory'
-                  ? `Record Purchase Bill (${formatCurrency(purchaseDraftTotal(purchaseLines))} payable)`
-                  : 'Record Bill'}
+                {saving ? 'Saving...' : editingBill
+                  ? 'Save Bill Changes'
+                  : form.kind === 'inventory'
+                    ? `Record Purchase Bill (${formatCurrency(purchaseDraftTotal(purchaseLines))} payable)`
+                    : 'Record Bill'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {editPayment && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden max-h-[92vh] overflow-y-auto">
+            <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+              <div>
+                <h2 className="text-xl font-bold text-slate-900">Edit Payment — {editPayment.bill.data.vendor}</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Old payment {formatCurrency(editPayment.payment.amount)} on {editPayment.payment.date} from {editPayment.payment.accountName} will be reversed, then the new payment recorded.
+                </p>
+              </div>
+              <button type="button" onClick={() => setEditPayment(null)} className="p-2 hover:bg-slate-100 rounded-xl text-slate-400 shrink-0"><X size={20} /></button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={labelCls}>Payment Amount (Rs)</label>
+                  <input className={inputCls} type="number" min="1" step="1" value={pay.amount} autoFocus
+                    onChange={e => setPay({ ...pay, amount: e.target.value })} />
+                </div>
+                <div>
+                  <label className={labelCls}>Payment Date</label>
+                  <input className={inputCls} type="date" value={pay.date}
+                    onChange={e => setPay({ ...pay, date: e.target.value })} />
+                </div>
+              </div>
+              <div>
+                <label className={labelCls}>Pay From (Cash / Bank)</label>
+                <select className={inputCls} value={pay.accountId}
+                  onChange={e => setPay({ ...pay, accountId: e.target.value })}>
+                  {accounts.map(a => (
+                    <option key={a.id} value={a.id}>{a.name} (Avail: {formatCurrency(Number(a.balance) || 0)})</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={labelCls}>Note (optional)</label>
+                <input className={inputCls} value={pay.note}
+                  onChange={e => setPay({ ...pay, note: e.target.value })} />
+              </div>
+              <button type="button" onClick={saveEditedPayment} disabled={saving}
+                className="w-full h-14 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-[20px] disabled:opacity-50">
+                {saving ? 'Saving...' : 'Save Payment Changes'}
               </button>
             </div>
           </div>

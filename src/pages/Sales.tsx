@@ -40,6 +40,7 @@ import { announceDeleted } from '../lib/liveSync';
 import { useTableChanged } from '../hooks/useTableChanged';
 import { friendlyError } from '../lib/errors';
 import { REASONS, useShopPermissions } from '../lib/permissions';
+import { useNavigate } from 'react-router-dom';
 
 /** Time of a sale's date, or NaN. */
 const saleTime = (sale: any): number => {
@@ -47,8 +48,7 @@ const saleTime = (sale: any): number => {
   return Number.isFinite(t) ? t : NaN;
 };
 
-/** Editing a sale and removing one item are paused until they become server commands (Phase 4). */
-const EDIT_PAUSED_TIP = 'Paused: delete and ring again';
+const EDIT_TIP = 'Edit sale: old sale is reversed exactly (inventory, COGS, cash, udhaar) and re-rung with your changes';
 
 /** Rows drawn at once. The totals always use every loaded sale. */
 const ROWS_PER_PAGE = 300;
@@ -125,6 +125,7 @@ const Sales: React.FC = () => {
   const [reloadTick, setReloadTick] = useState(0);
   const refetchSales = useCallback(() => setReloadTick(t => t + 1), []);
   const { canDeleteSales } = useShopPermissions();
+  const navigate = useNavigate();
 
   // Live: a sale rung on another device joins the list at once (its row comes with the
   // change, so nothing is read). Any other change to sales reads the range again,
@@ -805,15 +806,22 @@ const Sales: React.FC = () => {
                         </button>
                         {canDeleteSales && (
                           <>
-                            {/* Edit is paused until it becomes a server command (Phase 4). */}
-                            <span
-                              role="img"
-                              aria-label={`Edit sale: ${EDIT_PAUSED_TIP}`}
-                              title={EDIT_PAUSED_TIP}
-                              className="p-2 text-slate-200 cursor-not-allowed"
+                            <button
+                              onClick={() => {
+                                if (window.confirm(
+                                  `Edit sale #${sale.id.slice(-6).toUpperCase()} (${formatCurrency(sale.totalAmount)})?\n`
+                                  + 'It opens in Billing. On Update, the old sale is reversed exactly '
+                                  + '(recipe ingredients, COGS, cash/bank and customer udhaar) and the edited sale is recorded.')) {
+                                  navigate('/sales/new', { state: { editSale: sale } });
+                                }
+                              }}
+                              disabled={busy}
+                              className="p-2 text-slate-400 hover:text-violet-600 hover:bg-violet-50 rounded-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                              title={EDIT_TIP}
+                              aria-label="Edit sale"
                             >
                               <Edit size={18} />
-                            </span>
+                            </button>
                             <button 
                               onClick={() => handleDelete(sale)}
                               disabled={busy}
@@ -907,8 +915,8 @@ const InvoiceModal: React.FC<{ sale: any, customer: any, busy?: boolean, editPau
           <div>
             <h2 className="text-xl font-bold text-gray-800">Invoice #{sale.id?.slice(-6).toUpperCase()}</h2>
             {editPaused && (
-              <p className="text-xs text-gray-400 mt-1" title={EDIT_PAUSED_TIP}>
-                Edit and Remove item are paused: delete the sale and ring it again.
+              <p className="text-xs text-gray-400 mt-1">
+                Use the Edit button in Sales History to change this sale.
               </p>
             )}
           </div>

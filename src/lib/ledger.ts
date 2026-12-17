@@ -27,6 +27,14 @@ export interface LedgerEntry {
   credit: number;
   runningQty: number;
   runningBalance: number;
+  /** Vendor / customer name (QBO register "Name" column). */
+  name?: string;
+  /** Inventory item name, for parent-inventory detail. */
+  itemName?: string;
+  /** Bill / expense / sale reference. */
+  reference?: string;
+  /** True for the explicit opening/prior reconciling line. */
+  isPlug?: boolean;
 }
 
 type RawEntry = Omit<LedgerEntry, 'runningQty' | 'runningBalance'>;
@@ -70,6 +78,8 @@ export const itemLedger = (
         description: `${vendor || 'Supplier'} — ${line.qty} ${line.unit} @ Rs ${line.rate} (ref ${String(expense.id).slice(-6).toUpperCase()})`,
         qtyIn: line.qty, qtyOut: 0, rate: line.rate,
         debit: line.amount, credit: 0,
+        name: vendor || 'Supplier', itemName: product.name,
+        reference: String(expense.id).slice(-6).toUpperCase(),
       });
     }
   }
@@ -83,6 +93,8 @@ export const itemLedger = (
           description: `${item.productName || item.dishName || 'Sale'} — COGS at WAC`,
           qtyIn: 0, qtyOut: Number(line.qty) || 0, rate: Number(line.unitCost) || 0,
           debit: 0, credit: Number(line.totalCost) || 0,
+          name: sale.customerName || '', itemName: product.name,
+          reference: String(sale.id || '').slice(-6).toUpperCase(),
         });
       }
     }
@@ -119,7 +131,7 @@ export const itemLedger = (
     entries.push({
       date: '0000-01-01',
       type: 'Opening',
-      description: 'Opening / prior balance (stock before ledger records)',
+      description: 'Opening / prior balance (stock before ledger records)', isPlug: true,
       qtyIn: qtyDiff > 0 ? qtyDiff : 0, qtyOut: qtyDiff < 0 ? -qtyDiff : 0,
       rate: qtyDiff !== 0 ? roundMoney(Math.abs(valueDiff / qtyDiff)) : wac,
       debit: valueDiff > 0 ? valueDiff : 0, credit: valueDiff < 0 ? -valueDiff : 0,
@@ -148,7 +160,7 @@ export const accountLedger = (
     for (const { product, kind } of items) {
       if (!descendantIds.has(linkForItem(coa, product.id, kind).inventoryAccountId)) continue;
       for (const entry of itemLedger(data, product, kind)) {
-        merged.push({ ...entry, description: `${product.name}: ${entry.description}` });
+        merged.push({ ...entry, itemName: product.name, description: `${product.name}: ${entry.description}` });
       }
     }
     return finish(merged);
@@ -164,6 +176,8 @@ export const accountLedger = (
         description: bill ? `${bill.vendor} — ${bill.description || account.name}` : String(expense.description || account.name),
         qtyIn: 0, qtyOut: 0, rate: 0,
         debit: Number(expense.amount) || 0, credit: 0,
+        name: bill?.vendor || expense.vendor || '',
+        reference: String(expense.id).slice(-6).toUpperCase(),
       });
     }
   } else if (account.type === 'Accounts Payable') {
@@ -180,6 +194,7 @@ export const accountLedger = (
           date: payment.date, type: 'Bill Payment',
           description: `${bill.data.vendor} — paid from ${payment.accountName}`,
           qtyIn: 0, qtyOut: 0, rate: 0, debit: payment.amount, credit: 0,
+          name: bill.data.vendor, reference: String(expense.id).slice(-6).toUpperCase(),
         });
       }
     }
@@ -204,6 +219,7 @@ export const accountLedger = (
         date: dateStr(sale.saleDate || sale.createdAt), type: 'Sale',
         description: `Sale (${sale.paymentMethod || 'cash'})`,
         qtyIn: 0, qtyOut: 0, rate: 0, debit: 0, credit: Number(sale.totalAmount) || 0,
+        name: sale.customerName || '', reference: String(sale.id || '').slice(-6).toUpperCase(),
       });
     }
   } else if (account.type === 'Cost of Goods Sold') {
@@ -224,11 +240,15 @@ export const accountLedger = (
     }
   } else if (account.type === 'Accounts Receivable') {
     for (const sale of data.sales || []) {
-      if (sale.paymentMethod !== 'credit') continue;
+      const credit = sale.paymentMethod === 'credit' ? Number(sale.totalAmount) || 0
+        : sale.paymentMethod === 'split' ? Number(sale.splitAmounts?.credit) || 0 : 0;
+      if (credit <= 0) continue;
       entries.push({
         date: dateStr(sale.saleDate || sale.createdAt), type: 'Credit Sale',
         description: 'Credit sale (udhaar)',
-        qtyIn: 0, qtyOut: 0, rate: 0, debit: Number(sale.totalAmount) || 0, credit: 0,
+        qtyIn: 0, qtyOut: 0, rate: 0, debit: credit, credit: 0,
+        name: sale.customerName || '',
+        reference: String(sale.id || '').slice(-6).toUpperCase(),
       });
     }
     for (const tx of data.financeTxs || []) {

@@ -22,6 +22,7 @@ import Settings from './pages/Settings';
 import ManageCash from './pages/ManageCash';
 import Recipes from './pages/Recipes';
 import ChartOfAccounts from './pages/ChartOfAccounts';
+import InventoryItems from './pages/InventoryItems';
 
 const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return (
@@ -102,6 +103,12 @@ function App() {
             <Route path="/chart-of-accounts" element={
               <ProtectedRoute requiredRole="admin">
                 <Layout><ChartOfAccounts /></Layout>
+              </ProtectedRoute>
+            } />
+
+            <Route path="/inventory-items" element={
+              <ProtectedRoute requiredRole="admin">
+                <Layout><InventoryItems /></Layout>
               </ProtectedRoute>
             } />
 

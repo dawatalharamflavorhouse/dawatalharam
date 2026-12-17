@@ -213,6 +213,8 @@ export const reverseInventoryPurchase = async (params: {
   shopId: string;
   actor: ActorMeta;
   expense: ExpenseRow;
+  /** Caller already reversed every bill payment in the finance ledger. */
+  paymentsAlreadyReversed?: boolean;
 }): Promise<void> => {
   const { shopId, actor, expense } = params;
   const billData = parseBillData(expense.description);
@@ -221,7 +223,7 @@ export const reverseInventoryPurchase = async (params: {
     ? (billData.purchaseLines || [])
     : (paidData?.lines || []);
   if (lines.length === 0) throw new Error('This is not an inventory purchase record.');
-  if (billData && billData.payments.length > 0) {
+  if (billData && billData.payments.length > 0 && !params.paymentsAlreadyReversed) {
     throw new Error('This inventory bill has payments and cannot be deleted. Reverse the payments first.');
   }
 
@@ -358,3 +360,170 @@ export const inventoryItemOptions = (products: any[]) => [
     };
   }),
 ].sort((a, b) => a.name.localeCompare(b.name));
+
+/**
+ * Edit an inventory purchase BILL (vendor/dates/lines) even when partially
+ * paid: old lines' stock is reversed, new lines applied at WAC, payments and
+ * payable history are preserved. New total cannot go below amount paid.
+ * Blocked (nothing changed) when old stock was already consumed.
+ */
+export const adjustInventoryBill = async (params: {
+  shopId: string;
+  actor: ActorMeta;
+  expense: ExpenseRow;
+  vendor: string;
+  description?: string;
+  date: string;
+  dueDate?: string;
+  lines: PurchaseInputLine[];
+}): Promise<{ total: number }> => {
+  const { shopId, actor, expense } = params;
+  const billData = parseBillData(expense.description);
+  if (!billData || billData.kind !== 'inventory') {
+    throw new Error('This is not an inventory purchase bill.');
+  }
+  const oldLines = billData.purchaseLines || [];
+  const paid = billData.payments.reduce((a, p) => a + (Number(p.amount) || 0), 0);
+
+  // Merge + validate new lines first, before touching stock.
+  const merged = new Map<string, { qty: number; amount: number }>();
+  for (const line of params.lines) {
+    if (!line.productId || !(line.qty > 0) || line.rate < 0) {
+      throw new Error('Every purchase line needs an item, quantity above 0 and a rate.');
+    }
+    const cur = merged.get(line.productId) || { qty: 0, amount: 0 };
+    cur.qty += line.qty;
+    cur.amount += line.qty * line.rate;
+    merged.set(line.productId, cur);
+  }
+  if (merged.size === 0) throw new Error('Add at least one inventory item to the purchase.');
+  const newTotalRaw = [...merged.values()].reduce((a, l) => a + l.amount, 0);
+  if (!(newTotalRaw > 0) || Math.abs(newTotalRaw - Math.round(newTotalRaw)) > 0.01) {
+    throw new Error(`Purchase total must be whole rupees above 0 (currently Rs ${newTotalRaw}).`);
+  }
+  const newTotal = Math.round(newTotalRaw);
+  if (newTotal < paid) {
+    throw new Error(
+      `Bill total Rs ${newTotal.toLocaleString()} cannot be less than the amount already paid `
+      + `(Rs ${paid.toLocaleString()}). Delete or edit a payment first.`);
+  }
+
+  const sameLines = oldLines.length === merged.size && oldLines.every(l => {
+    const m = merged.get(l.productId);
+    return m && Math.abs(m.qty - l.qty) < 0.0001
+      && Math.abs(m.amount - l.qty * l.rate) < 0.01;
+  });
+
+  const dateIso = new Date(`${params.date}T00:00:00`).toISOString();
+  const vendor = params.vendor.trim() || billData.vendor;
+  const description = params.description?.trim() || billData.description;
+
+  if (!sameLines) {
+    const ids = [...new Set([...oldLines.map(l => l.productId), ...merged.keys()])];
+    const products = await readProducts(ids);
+    // Plan reversals first; abort before any write if stock was consumed.
+    const reversals: Array<{ line: InventoryPurchaseLine; newQty: number; newWac: number }> = [];
+    for (const line of oldLines) {
+      const product = products.get(line.productId);
+      if (!product) throw new Error(`${line.name} no longer exists; cannot edit this purchase.`);
+      const base = baseStock(product);
+      const reversed = reversePurchase(base.qty, base.wac, line);
+      if (!reversed.ok) throw new Error(reversed.reason);
+      reversals.push({ line, newQty: reversed.newQty, newWac: reversed.newWac });
+    }
+    for (const r of reversals) {
+      const { data: updated, error } = await supabase.from('products')
+        .update({ stockQuantity: r.newQty, costPrice: r.newWac, updatedAt: new Date().toISOString() })
+        .eq('id', r.line.productId).select('*').single();
+      if (error) throw new Error(error.message);
+      await db.products.put(updated as any);
+      products.set(r.line.productId, updated);
+      await writeLog(shopId, actor, {
+        productId: r.line.productId, productName: r.line.name,
+        action: 'deduction', type: 'deduction',
+        change: -r.line.qty, quantityChange: -r.line.qty, newStock: r.newQty,
+        reason: 'Inventory purchase bill edited (old lines reversed)',
+        notes: `Reversed ${r.line.qty} ${r.line.unit} @ Rs ${r.line.rate} before applying edited lines.`,
+      });
+    }
+    // Apply new lines on the reversed base.
+    const newLines: InventoryPurchaseLine[] = [];
+    for (const [productId, agg] of merged) {
+      const product = products.get(productId);
+      if (!product || product.shopId !== shopId) {
+        throw new Error('An inventory item could not be found. Refresh and try again.');
+      }
+      const rate = agg.amount / agg.qty;
+      const base = baseStock(product);
+      const applied = applyPurchase(base.qty, base.wac, agg.qty, rate);
+      newLines.push({
+        productId, name: product.name,
+        itemKind: base.readyMade ? 'readyMade' : 'ingredient',
+        unit: product.unit || (base.readyMade ? 'piece' : 'kg'),
+        qty: agg.qty, rate: Math.round(rate * 100) / 100, amount: applied.amount,
+        prevQty: base.qty, prevWac: base.wac, newQty: applied.newQty, newWac: applied.newWac,
+      });
+    }
+    for (const line of newLines) {
+      const product = products.get(line.productId);
+      const patch: Record<string, unknown> = {
+        stockQuantity: line.newQty, costPrice: line.newWac,
+        updatedAt: new Date().toISOString(),
+      };
+      if (line.itemKind === 'readyMade') {
+        const recipe = parseRecipe(product.brand);
+        patch.brand = serializeRecipe({ ...recipe, mode: 'purchased', stockInitialized: true });
+      }
+      const { data: updated, error } = await supabase.from('products')
+        .update(patch).eq('id', line.productId).select('*').single();
+      if (error) throw new Error(error.message);
+      await db.products.put(updated as any);
+      await writeLog(shopId, actor, {
+        productId: line.productId, productName: line.name,
+        action: 'purchase', type: 'purchase',
+        change: line.qty, quantityChange: line.qty, newStock: line.newQty,
+        reason: 'Inventory purchase bill edited (new lines applied)',
+        notes: `Edited purchase: ${line.qty} ${line.unit} @ Rs ${line.rate} from ${vendor}. WAC Rs ${line.prevWac} -> Rs ${line.newWac}.`,
+      });
+    }
+    const updatedData = {
+      ...billData, vendor, description,
+      dueDate: params.dueDate || billData.dueDate,
+      purchaseLines: newLines,
+    };
+    const now = new Date().toISOString();
+    const { error } = await supabase.from('expenses')
+      .update({
+        amount: newTotal, expenseDate: dateIso,
+        description: serializeBill(updatedData), updatedAt: now,
+      })
+      .eq('id', expense.id);
+    if (error) throw new Error(error.message);
+    const local = await db.expenses.get(expense.id);
+    if (local) {
+      await db.expenses.put({
+        ...local, amount: newTotal, expenseDate: dateIso,
+        description: serializeBill(updatedData), updatedAt: now,
+      });
+    }
+    return { total: newTotal };
+  }
+
+  // Lines unchanged: metadata-only edit.
+  const updatedData = {
+    ...billData, vendor, description,
+    dueDate: params.dueDate || billData.dueDate,
+  };
+  const now = new Date().toISOString();
+  const { error } = await supabase.from('expenses')
+    .update({ expenseDate: dateIso, description: serializeBill(updatedData), updatedAt: now })
+    .eq('id', expense.id);
+  if (error) throw new Error(error.message);
+  const local = await db.expenses.get(expense.id);
+  if (local) {
+    await db.expenses.put({
+      ...local, expenseDate: dateIso, description: serializeBill(updatedData), updatedAt: now,
+    });
+  }
+  return { total: Number(expense.amount) || newTotal };
+};

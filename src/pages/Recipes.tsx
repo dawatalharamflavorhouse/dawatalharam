@@ -24,6 +24,9 @@ import {
 import {
   recordInventoryPurchase, setDishMode, setOpeningStock,
 } from '../lib/inventoryPurchaseService';
+import { inventoryItemDeleteBlockReason } from '../lib/editDelete';
+import { loadCoa, saveCoa } from '../lib/coaStore';
+import { itemAccountId } from '../lib/coa';
 
 // Recipes section: Half and Full recipes are separate standards; 2kg/3kg
 // multiply the Full recipe and 1.5kg = Full + Half (see lib/recipes.ts).
@@ -333,6 +336,89 @@ const Recipes: React.FC = () => {
     finally { setSaving(false); }
   };
 
+  const deleteRecipe = async () => {
+    if (!editor || saving) return;
+    if (!window.confirm(
+      `Delete the recipe for ${editor.dish.name}? Half, Full and Regular lines will be cleared.\n`
+      + 'Future sales of this dish will have COGS Rs 0 (flagged RECIPE MISSING) until a new recipe is added. Past sales are unchanged.')) return;
+    setSaving(true);
+    try {
+      const { data: updated, error } = await supabase.from('products')
+        .update({
+          brand: serializeRecipe({
+            half: [], full: [], regular: [], mode: 'cooked',
+            stockInitialized: editor.recipe.stockInitialized,
+          }),
+          updatedAt: new Date().toISOString(),
+        })
+        .eq('id', editor.productId).select('*').single();
+      if (error) throw new Error(error.message);
+      await refreshLocal([updated]);
+      toast.success(`Recipe deleted for ${editor.dish.name}.`);
+      setEditor(null);
+    } catch (e: any) { toast.error(e?.message || 'Could not delete recipe.'); }
+    finally { setSaving(false); }
+  };
+
+  const editIngredient = async (ingredient: any) => {
+    if (saving) return;
+    const name = window.prompt('Ingredient name', ingredient.name)?.trim();
+    if (!name) return;
+    const unit = window.prompt('Unit (kg, litre, gram, piece...)', ingredient.unit || 'kg')?.trim() || ingredient.unit;
+    if (name === ingredient.name && unit === ingredient.unit) return;
+    if (products.some((p: any) => p.id !== ingredient.id
+      && (p.name || '').toLowerCase() === name.toLowerCase())) {
+      toast.error(`"${name}" already exists.`); return;
+    }
+    setSaving(true);
+    try {
+      const { data: updated, error } = await supabase.from('products')
+        .update({ name, unit, updatedAt: new Date().toISOString() })
+        .eq('id', ingredient.id).select('*').single();
+      if (error) throw new Error(error.message);
+      await refreshLocal([updated]);
+      toast.success(`Ingredient updated to "${name}" (${unit}). Its COA ledger keeps its history; rename the account in Chart of Accounts if needed.`);
+    } catch (e: any) { toast.error(e?.message || 'Could not update ingredient.'); }
+    finally { setSaving(false); }
+  };
+
+  const deleteIngredient = async (ingredient: any) => {
+    if (saving) return;
+    const qty = Number(ingredient.stockQuantity) || 0;
+    const usedIn = products
+      .filter((p: any) => p.id !== ingredient.id)
+      .filter((p: any) => {
+        const r = parseRecipe(p.brand);
+        return [...r.half, ...r.full, ...r.regular].some(l => l.ingredientId === ingredient.id);
+      })
+      .map((p: any) => p.name);
+    const reason = inventoryItemDeleteBlockReason(qty, ingredientValue(ingredient), usedIn);
+    if (reason) { toast.error(reason, { duration: 8000 }); return; }
+    if (!window.confirm(
+      `Delete ingredient "${ingredient.name}"? Stock is zero, so Balance Sheet inventory does not change.\n`
+      + 'Its COA ledger account will also be removed. Purchase history records stay.')) return;
+    setSaving(true);
+    try {
+      const { error } = await supabase.from('products').delete().eq('id', ingredient.id);
+      if (error) throw new Error(error.message);
+      await db.products.delete(ingredient.id);
+      if (shopId) {
+        try {
+          const loaded = await loadCoa(shopId);
+          const itemLinks = { ...loaded.coa.itemLinks };
+          delete itemLinks[ingredient.id];
+          await saveCoa(shopId, loaded.rowId, {
+            ...loaded.coa, itemLinks,
+            accounts: loaded.coa.accounts.filter(a => a.id !== itemAccountId(ingredient.id)),
+          });
+        } catch { /* ledger account can be deleted from COA manually */ }
+      }
+      refetchProducts();
+      toast.success(`Ingredient "${ingredient.name}" deleted.`);
+    } catch (e: any) { toast.error(e?.message || 'Could not delete ingredient.'); }
+    finally { setSaving(false); }
+  };
+
   const editorLines = editor ? editor.recipe[editor.tab] : [];
   const setEditorLines = (lines: RecipeLine[]) => {
     if (!editor) return;
@@ -577,6 +663,14 @@ const Recipes: React.FC = () => {
                             className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg">
                             <Scale size={14} /> Adjust
                           </button>
+                          <button type="button" onClick={() => editIngredient(i)}
+                            className="px-3 py-2 bg-violet-50 hover:bg-violet-100 text-violet-700 text-xs font-bold rounded-lg">
+                            Edit
+                          </button>
+                          <button type="button" onClick={() => deleteIngredient(i)}
+                            className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold rounded-lg">
+                            Delete
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -744,6 +838,13 @@ const Recipes: React.FC = () => {
               })()}
 
               </>)}
+              {editor.mode === 'cooked'
+                && editor.recipe.half.length + editor.recipe.full.length + editor.recipe.regular.length > 0 && (
+                <button type="button" onClick={deleteRecipe} disabled={saving}
+                  className="w-full h-12 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded-[20px] flex items-center justify-center gap-2 disabled:opacity-50">
+                  <Trash2 size={18} /> Delete Recipe
+                </button>
+              )}
               <button type="button" onClick={saveRecipe} disabled={saving}
                 className="w-full h-14 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-[20px] flex items-center justify-center gap-2 disabled:opacity-50">
                 <Check size={20} /> {saving ? 'Saving...' : editor.mode === 'purchased'

@@ -24,7 +24,8 @@ import {
   Home,
   Landmark,
   ChefHat,
-  BookOpen
+  BookOpen,
+  Boxes
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConnectivity } from '../../hooks/useConnectivity';
@@ -118,6 +119,7 @@ const Sidebar: React.FC = () => {
     { name: 'Manage Cash', path: '/cash', icon: Landmark, roles: ['admin'] },
     { name: 'Recipes', path: '/recipes', icon: ChefHat, roles: ['admin'] },
     { name: 'Chart of Accounts', path: '/chart-of-accounts', icon: BookOpen, roles: ['admin'] },
+    { name: 'Inventory Items', path: '/inventory-items', icon: Boxes, roles: ['admin'] },
     { name: 'Bills & Expenses', path: '/expenses', icon: DollarSign, roles: ['admin', 'cashier'] },
     { name: 'Credit / Customers', path: '/customers', icon: Users, roles: ['admin', 'cashier'] },
   ];
