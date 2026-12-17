@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 /* ------------------------------------------------------------------ */
 /* Dawat Al-Haram – Flavour House restaurant theme.                     */
@@ -320,3 +321,112 @@ button.bg-violet-600:hover, a.bg-violet-600:hover { filter: brightness(1.06); }
   .qbo-print .no-print, .no-print { display: none !important; }
   .qbo-collapse svg { display: none !important; }
 }
+
+/* ================================================================== */
+/* Dark mode: premium charcoal/black + gold (Talha 2026-12-18).       */
+/* Light = cream/gold above. Toggle in top nav, persisted per device  */
+/* (localStorage 'theme'), applied before paint in index.html.        */
+/* Token overrides invert the warm neutral scale so every utility     */
+/* class (bg-slate-50, text-slate-900, borders...) flips together.   */
+/* ================================================================== */
+html.dark {
+  --color-content-bg: #14100c;
+  --color-card-bg: #1e1811;
+  --color-cream-50: #241c14;
+  --color-cream-100: #1e1811;
+  --color-cream-200: #33291b;
+  /* Warm neutrals inverted */
+  --color-slate-50: #1a140e;
+  --color-slate-100: #241c14;
+  --color-slate-200: #3a2f20;
+  --color-slate-300: #574a35;
+  --color-slate-400: #a89a7c;
+  --color-slate-500: #c3b393;
+  --color-slate-600: #d8c9a8;
+  --color-slate-700: #e9dcbc;
+  --color-slate-800: #f3e7c3;
+  --color-slate-900: #faf3e0;
+  --color-slate-950: #fffdf8;
+  --color-gray-50: #1a140e; --color-gray-100: #241c14; --color-gray-200: #3a2f20;
+  --color-gray-300: #574a35; --color-gray-400: #a89a7c; --color-gray-500: #c3b393;
+  --color-gray-600: #d8c9a8; --color-gray-700: #e9dcbc; --color-gray-800: #f3e7c3;
+  --color-gray-900: #faf3e0;
+  /* Brand tints become dark gold-brown surfaces; text shades lighten */
+  --color-violet-50: #2a2113; --color-violet-100: #3a2c15; --color-violet-200: #57431c;
+  --color-violet-600: #cfa53e; --color-violet-700: #e0be6a; --color-violet-800: #e7cf8f;
+  --color-fuchsia-50: #2a2113; --color-fuchsia-100: #3a2c15; --color-fuchsia-600: #cfa53e;
+  --color-fuchsia-700: #e0be6a;
+  --color-pink-50: #2a2113; --color-pink-100: #3a2c15; --color-pink-600: #cfa53e;
+  --color-pink-700: #e0be6a;
+  --color-indigo-50: #241c14; --color-indigo-100: #33291b; --color-indigo-600: #c3b393;
+  --color-indigo-700: #d8c9a8;
+  --color-purple-50: #2a2113; --color-purple-100: #3a2c15; --color-purple-600: #cfa53e;
+  --color-purple-700: #e0be6a;
+  --color-amber-50: #2a2113; --color-amber-100: #3a2c15; --color-amber-200: #57431c;
+  --color-amber-600: #dfba5c; --color-amber-700: #e7cf8f; --color-amber-800: #f3e7c3;
+  --color-amber-900: #faf3e0;
+  --color-yellow-50: #2a2113; --color-yellow-100: #3a2c15; --color-yellow-600: #dfba5c;
+  --color-yellow-700: #e7cf8f;
+  --color-orange-50: #2e1d12; --color-orange-100: #402818; --color-orange-600: #de925c;
+  --color-orange-700: #ecb992;
+  /* Status tints dark, status text light */
+  --color-emerald-50: #1c2614; --color-emerald-100: #2a3a1c; --color-emerald-200: #3d5527;
+  --color-emerald-600: #a3ba76; --color-emerald-700: #c3d3a1;
+  --color-teal-50: #1c2614; --color-teal-100: #2a3a1c; --color-teal-200: #3d5527;
+  --color-teal-600: #a3ba76; --color-teal-700: #c3d3a1;
+  --color-rose-50: #2e1810; --color-rose-100: #402216; --color-rose-200: #5c3220;
+  --color-rose-600: #e2937a; --color-rose-700: #f1bda9;
+  --color-red-50: #2e1810; --color-red-100: #402216; --color-red-200: #5c3220;
+  --color-red-600: #e2937a; --color-red-700: #f1bda9;
+  --color-cyan-50: #221d13; --color-cyan-100: #33291b; --color-cyan-600: #cfc8ac;
+  --color-cyan-700: #e6e2d2;
+  --color-sky-50: #221d13; --color-sky-100: #33291b; --color-sky-600: #cfc8ac;
+  --color-sky-700: #e6e2d2;
+  --color-blue-50: #221d13; --color-blue-100: #33291b; --color-blue-600: #cfc8ac;
+  --color-blue-700: #e6e2d2;
+  color-scheme: dark;
+}
+html.dark body {
+  background:
+    radial-gradient(1100px 500px at 85% -10%, rgba(212,175,90,.12), transparent 60%),
+    radial-gradient(800px 420px at -10% 110%, rgba(184,92,38,.10), transparent 55%),
+    linear-gradient(180deg, #171310 0%, #100c08 100%);
+  color: #f7efdb;
+}
+html.dark .glass-card,
+html.dark .premium-panel {
+  background: linear-gradient(180deg, #221a12 0%, #1a140e 100%);
+  border-color: #3a2f20;
+  box-shadow: 0 1px 2px rgba(0,0,0,.4), 0 14px 34px -20px rgba(0,0,0,.8);
+}
+html.dark .metric-card-violet, html.dark .metric-card-pink, html.dark .metric-card-cyan,
+html.dark .metric-card-red, html.dark .metric-card-orange, html.dark .metric-card-emerald {
+  background: linear-gradient(160deg, #261d13 0%, #1a140e 100%);
+  border-color: #3a2f20;
+}
+html.dark .metric-card-violet p.text-3xl, html.dark .metric-card-pink p.text-3xl,
+html.dark .metric-card-cyan p.text-3xl, html.dark .metric-card-red p.text-3xl,
+html.dark .metric-card-orange p.text-3xl, html.dark .metric-card-emerald p.text-3xl {
+  color: #faf3e0;
+}
+html.dark .bg-white { background-color: #1e1811; }
+html.dark input, html.dark select, html.dark textarea {
+  background-color: #171310; color: #f7efdb; border-color: #3a2f20;
+}
+html.dark input::placeholder, html.dark textarea::placeholder { color: #a89a7c; }
+html.dark table thead th {
+  background: linear-gradient(180deg, #2e2416, #241c14) !important;
+  color: #e7cf8f !important;
+  border-bottom-color: #57431c !important;
+}
+html.dark table tbody tr:hover { background-color: rgba(212,175,90,.10) !important; }
+html.dark ::-webkit-scrollbar-thumb { background: #574a35; }
+html.dark ::-webkit-scrollbar-thumb:hover { background: #b8912f; }
+html.dark ::selection { background: #b8912f; color: #171310; }
+/* Recharts text/grid readable on dark */
+html.dark .recharts-cartesian-axis-tick text { fill: #c3b393; }
+html.dark .recharts-legend-item-text { color: #e9dcbc !important; }
+html.dark .recharts-default-tooltip {
+  background-color: #241c14 !important; border-color: #57431c !important; color: #f7efdb !important;
+}
+/* Reports print stays white in both modes (see @media print above) */

@@ -213,7 +213,7 @@ const TopNav: React.FC = () => {
                   <ChevronDown size={14} className={cn('transition-transform', openMenu === tab.name && 'rotate-180')} />
                 </button>
                 {openMenu === tab.name && (
-                  <div role="menu" className="absolute left-0 top-full mt-3 w-60 rounded-2xl border border-amber-500/30 bg-[#fffaf0] text-stone-800 shadow-2xl shadow-black/40 p-1.5 z-50">
+                  <div role="menu" className="absolute left-0 top-full mt-3 w-60 rounded-2xl border border-amber-500/30 bg-[#fffaf0] dark:bg-[#241c14] text-stone-800 dark:text-amber-50 shadow-2xl shadow-black/40 p-1.5 z-50">
                     {tab.items.map((item) => (
                       <NavLink
                         key={item.path}

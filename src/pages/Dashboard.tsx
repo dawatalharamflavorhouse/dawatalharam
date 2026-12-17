@@ -453,7 +453,7 @@ const Dashboard: React.FC = () => {
             </button>
           </div>
 
-          <div className="flex items-center gap-2 bg-[#fffdf8] border border-amber-400/40 rounded-full px-3 py-1 shadow-sm">
+          <div className="flex items-center gap-2 bg-[#fffdf8] dark:bg-[#241c14] border border-amber-400/40 rounded-full px-3 py-1 shadow-sm">
             <Calendar size={14} className="text-slate-400" />
             <input 
               type="date" 

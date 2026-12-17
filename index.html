@@ -7,6 +7,15 @@
   <meta name="description"
     content="Dawat Al-Haram – Flavour House — Restaurant POS. Track orders, menu, sales, customers, and more." />
   <meta name="theme-color" content="#171310" />
+  <script>
+    // Apply saved theme before paint (no white flash in dark mode).
+    try {
+      var t = localStorage.getItem('theme');
+      if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.classList.add('dark');
+      }
+    } catch (e) { /* private mode */ }
+  </script>
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/icon.svg" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
