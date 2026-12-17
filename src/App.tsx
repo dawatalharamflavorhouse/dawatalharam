@@ -4,7 +4,7 @@ import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './contexts/AuthContext';
 import { DataProvider } from './contexts/DataContext';
 import ProtectedRoute from './components/layout/ProtectedRoute';
-import Sidebar from './components/layout/Sidebar';
+import TopNav from './components/layout/TopNav';
 import ConnectivityBadge from './components/ui/ConnectivityBadge';
 import PwaUpdatePrompt from './components/ui/PwaUpdatePrompt';
 import { SyncEngine } from './components/sync/SyncEngine';
@@ -26,9 +26,9 @@ import InventoryItems from './pages/InventoryItems';
 
 const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return (
-    <div className="flex min-h-screen">
-      <Sidebar />
-      <main className="flex-1 lg:ml-64 p-4 lg:p-8 overflow-x-hidden">
+    <div className="flex flex-col min-h-screen">
+      <TopNav />
+      <main className="flex-1 w-full p-4 lg:p-8 overflow-x-hidden">
         <div className="max-w-[1600px] mx-auto">
           {children}
         </div>
