@@ -274,7 +274,8 @@ export const reportDetail = (
             date: dateStr(expense.expenseDate || expense.createdAt),
             type: bill ? 'Bill' : 'Expense',
             description: line.description || expenseMemo(expense) || target.category,
-            debit: Number(line.amount) || 0,
+            debit: Math.max(0, Number(line.amount) || 0),
+            credit: Math.max(0, -(Number(line.amount) || 0)),
             name: expensePayee(expense) || expense.vendor || '', reference: ref(expense.id),
           }));
         }

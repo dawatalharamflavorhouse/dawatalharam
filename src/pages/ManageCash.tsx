@@ -225,7 +225,7 @@ const ManageCash: React.FC = () => {
           </div>
           <div>
             <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Cash &amp; Bank Management</h1>
+              <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Finance</h1>
               {pendingFinanceCount > 0 && (
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
                   {pendingFinanceCount} pending sync
@@ -233,7 +233,7 @@ const ManageCash: React.FC = () => {
               )}
             </div>
             <p className="text-slate-500 text-sm">
-              Track shop cash, primary online receipts, secondary bank accounts, transfers, payouts, and linked branch balances
+              Cash & bank accounts, transfers, payouts, opening balances and reversals — shop cash, online receipts, bank accounts and linked branch balances
             </p>
           </div>
         </div>

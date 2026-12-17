@@ -8,6 +8,7 @@ import TopNav from './components/layout/TopNav';
 import ConnectivityBadge from './components/ui/ConnectivityBadge';
 import PwaUpdatePrompt from './components/ui/PwaUpdatePrompt';
 import { SyncEngine } from './components/sync/SyncEngine';
+import RecurringRunner from './components/bills/RecurringRunner';
 
 // Pages
 import Login from './pages/Login';
@@ -35,6 +36,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       </main>
       <ConnectivityBadge />
       <SyncEngine />
+      <RecurringRunner />
     </div>
   );
 };

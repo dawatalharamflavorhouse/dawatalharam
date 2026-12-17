@@ -13,6 +13,7 @@
 import type { AccountingData } from './accounting';
 import { expenseCategoryBreakdown, expenseMemo, expensePayee, parseBillData, toBill } from './bills';
 import { parseInventoryPurchase } from './inventory';
+import { accrualSignedAmount, parseAccrual } from './accrual';
 import { ingredientValue, isIngredient, purchasedStock, purchasedValue, roundMoney } from './recipes';
 import { linkForItem, type CoaAccount, type CoaDocument } from './coa';
 
@@ -171,12 +172,15 @@ export const accountLedger = (
       const bill = parseBillData(expense.description);
       for (const line of expenseCategoryBreakdown(expense)) {
         if (line.category.toLowerCase() !== account.name.toLowerCase()) continue;
+        const accrual = parseAccrual(expense.description);
         entries.push({
           date: dateStr(expense.expenseDate || expense.createdAt),
-          type: bill ? 'Bill' : 'Expense',
+          type: accrual ? (accrual.kind === 'reversal' ? 'Accrual Reversal' : 'Accrual')
+            : bill ? 'Bill' : 'Expense',
           description: `${expensePayee(expense) ? `${expensePayee(expense)} — ` : ''}${line.description || expenseMemo(expense) || account.name}`,
           qtyIn: 0, qtyOut: 0, rate: 0,
-          debit: Number(line.amount) || 0, credit: 0,
+          debit: Math.max(0, Number(line.amount) || 0),
+          credit: Math.max(0, -(Number(line.amount) || 0)),
           name: expensePayee(expense) || expense.vendor || '',
           reference: String(expense.id).slice(-6).toUpperCase(),
         });
@@ -199,6 +203,20 @@ export const accountLedger = (
           name: bill.data.vendor, reference: String(expense.id).slice(-6).toUpperCase(),
         });
       }
+    }
+  } else if (account.id === 'accrued-expenses' || account.type === 'Other Current Liability') {
+    for (const expense of data.expenses || []) {
+      const accrual = parseAccrual(expense.description);
+      if (!accrual) continue;
+      const signed = accrualSignedAmount(expense);
+      entries.push({
+        date: dateStr(expense.expenseDate || expense.createdAt),
+        type: accrual.kind === 'reversal' ? 'Accrual Reversal' : 'Accrual',
+        description: `${accrual.vendor || accrual.templateName} — ${accrual.memo || 'Period-end accrual'} (bill ${accrual.occurrenceDate})`,
+        qtyIn: 0, qtyOut: 0, rate: 0,
+        debit: Math.max(0, -signed), credit: Math.max(0, signed),
+        name: accrual.vendor, reference: String(expense.id).slice(-6).toUpperCase(),
+      });
     }
   } else if (account.type === 'Cash' || account.type === 'Bank') {
     const financeIds = new Set((data.accounts || [])

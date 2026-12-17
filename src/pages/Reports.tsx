@@ -317,9 +317,11 @@ const Reports: React.FC = () => {
     line('Accounts Payable', bs.accountsPayable, 4, 'ap', { kind: 'account', accountId: 'accounts-payable' }, 'closing'),
     total('Total Accounts Payable', bs.accountsPayable, 3, { kind: 'account', accountId: 'accounts-payable' }, 'closing'),
     section('Other Current Liabilities', 3, 'ocl'),
+    line('Accrued Expenses', bs.accruedExpenses, 4, 'ocl', { kind: 'account', accountId: 'accrued-expenses' }, 'closing'),
     ...customBsAccounts('Current Liabilities').map(a => line(a.name, coaBalances[a.id] || 0, 4, 'ocl', { kind: 'account', accountId: a.id }, 'closing')),
     total('Total Other Current Liabilities',
-      customBsAccounts('Current Liabilities').reduce((sum, a) => sum + (coaBalances[a.id] || 0), 0), 3),
+      bs.accruedExpenses
+      + customBsAccounts('Current Liabilities').reduce((sum, a) => sum + (coaBalances[a.id] || 0), 0), 3),
     total('Total Current Liabilities', bs.totalLiabilities, 2),
     section('Long-Term Liabilities', 2, 'ltl'),
     ...customBsAccounts('Long-term Liabilities').map(a => line(a.name, coaBalances[a.id] || 0, 3, 'ltl', { kind: 'account', accountId: a.id }, 'closing')),

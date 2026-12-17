@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, ChevronDown, DollarSign, Edit2, Eye, Plus,
   Search, Trash2, X,
@@ -20,6 +21,8 @@ import { syncFinanceFromCloud } from '../lib/sync';
 import { useData } from '../contexts/DataContext';
 import { useExpenseAccountNames } from '../hooks/useCoa';
 import TransactionForm from '../components/bills/TransactionForm';
+import RecurringPanel from '../components/bills/RecurringPanel';
+import { isAccrualExpense } from '../lib/accrual';
 import {
   expenseCategoryBreakdown, expenseCategoryLabel, expenseMemo, expensePayee,
   isBillExpense, parseBillData, serializeBill, toBill, type Bill,
@@ -89,7 +92,14 @@ const Expenses: React.FC = () => {
   }, [shopId]);
 
   const [screen, setScreen] = useState<Screen>({ name: 'list' });
-  const [tab, setTab] = useState<'expenses' | 'bills'>('expenses');
+  const [searchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const [tab, setTab] = useState<'expenses' | 'bills' | 'recurring'>(
+    tabParam === 'bills' || tabParam === 'recurring' ? tabParam : 'expenses');
+  useEffect(() => {
+    if (tabParam === 'bills' || tabParam === 'recurring') setTab(tabParam);
+    else if (tabParam === 'expenses') setTab('expenses');
+  }, [tabParam]);
   const [billFilter, setBillFilter] = useState<BillFilter>('all');
   const [search, setSearch] = useState('');
   const [datePreset, setDatePreset] = useState('all');
@@ -111,7 +121,9 @@ const Expenses: React.FC = () => {
     [expensesRaw],
   );
   const paidExpenses = useMemo(
-    () => allRows.filter(e => !isBillExpense(e)),
+    // Period-end accrual entries are not paid expenses (no cash movement);
+    // they show under Recurring and in Reports/COA Accrued Expenses.
+    () => allRows.filter(e => !isBillExpense(e) && !isAccrualExpense(e)),
     [expensesRaw],
   );
   const summary = useMemo(
@@ -192,6 +204,7 @@ const Expenses: React.FC = () => {
       }
       return list.sort((a, b) => b.date.localeCompare(a.date));
     }
+    if (tab === 'recurring') return list;
     for (const expense of paidExpenses) {
       const date = (toDisplayDate(expense.expenseDate, expense.createdAtClient) || new Date())
         .toISOString().slice(0, 10);
@@ -499,6 +512,11 @@ const Expenses: React.FC = () => {
             statusCls(bill ? bill.status : 'Paid'))}>
             {bill ? bill.status : 'Paid'}
           </span>
+          {bill?.data.recurring && (
+            <span className="px-3 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-100 text-amber-700">
+              Recurring: {bill.data.recurring.templateName}
+            </span>
+          )}
           {!isCashier && (
             <div className="ml-auto flex gap-2">
               {bill && bill.balance > 0 && (
@@ -734,6 +752,12 @@ const Expenses: React.FC = () => {
                   <span className="block text-xs text-slate-500">Payable later, in full or parts</span>
                 </button>
               )}
+              <button type="button"
+                onClick={() => { setNewMenuOpen(false); setTab('recurring'); }}
+                className="w-full text-left px-5 py-3.5 hover:bg-violet-50 border-t border-slate-100">
+                <span className="block font-bold text-slate-900 text-sm">Recurring bill</span>
+                <span className="block text-xs text-slate-500">Auto-creates on schedule (rent, utilities…)</span>
+              </button>
             </div>
           )}
         </div>
@@ -761,7 +785,7 @@ const Expenses: React.FC = () => {
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex bg-slate-100 border border-slate-200 rounded-2xl p-1">
-          {([['expenses', 'Expenses'], ['bills', 'Bills']] as const).map(([key, label]) => (
+          {([['expenses', 'Expenses'], ['bills', 'Bills'], ['recurring', 'Recurring']] as const).map(([key, label]) => (
             <button key={key} type="button" onClick={() => setTab(key)}
               className={cn('px-6 py-2.5 text-xs font-bold uppercase tracking-widest rounded-xl transition-all',
                 tab === key ? 'bg-white text-violet-600 shadow-sm' : 'text-slate-400 hover:text-slate-600')}>
@@ -789,6 +813,16 @@ const Expenses: React.FC = () => {
         )}
       </div>
 
+      {tab === 'recurring' && shopId ? (
+        <RecurringPanel
+          shopId={shopId}
+          isCashier={isCashier}
+          categories={categories}
+          products={products}
+          expenses={allRows}
+          buildActor={buildActor}
+        />
+      ) : (<>
       <div className="glass-card p-4 flex flex-col lg:flex-row gap-3">
         <div className="relative flex-1">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
@@ -863,6 +897,11 @@ const Expenses: React.FC = () => {
                   <td className="px-4 py-3 font-bold text-slate-900">{row.payee}</td>
                   <td className="px-4 py-3 text-sm text-slate-600">
                     {row.category}
+                    {row.bill?.data.recurring && (
+                      <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-700">
+                        Recurring: {row.bill.data.recurring.templateName}
+                      </span>
+                    )}
                     {row.expense && (isInventoryPurchaseExpense(row.expense) || row.bill?.data.kind === 'inventory') && (
                       <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-100 text-teal-700">Items</span>
                     )}
@@ -945,6 +984,7 @@ const Expenses: React.FC = () => {
         )}
       </div>
 
+      </>)}
       {payPanel()}
       {!isCashier && (
         <ConfirmBulkDeleteModal

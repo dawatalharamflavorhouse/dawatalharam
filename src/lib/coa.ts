@@ -61,6 +61,7 @@ export const DEFAULT_COA: CoaAccount[] = [
   sys('inventory-ingredients', 'Inventory - Ingredients', 'Inventory', 'Inventory', 'inventory'),
   sys('inventory-ready-made', 'Inventory - Ready-made', 'Inventory', 'Inventory', 'inventory'),
   sys('accounts-payable', 'Accounts Payable', 'Accounts Payable', 'Accounts Payable (A/P)'),
+  sys('accrued-expenses', 'Accrued Expenses', 'Other Current Liability', 'Accrued Liabilities'),
   sys('owner-capital', 'Owner Capital', 'Equity', "Owner's Equity"),
   sys('opening-balance-equity', 'Opening Balance Equity', 'Equity', 'Opening Balance Equity'),
   sys('retained-earnings', 'Retained Earnings', 'Equity', 'Retained Earnings'),
@@ -185,6 +186,7 @@ export const accountBalances = (
   }
   set('accounts-receivable', bs.accountsReceivable);
   set('accounts-payable', bs.accountsPayable);
+  set('accrued-expenses', bs.accruedExpenses);
   set('opening-balance-equity', bs.openingBalanceEquity);
   set('retained-earnings', bs.retainedEarnings);
   set('sales-food', pl.totalRevenue);

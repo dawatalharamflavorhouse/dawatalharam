@@ -19,6 +19,7 @@ import {
   categoryLinesTotal, cleanCategoryLines, parseExpenseTxn,
   type CategoryLine,
 } from './categoryLines';
+import { parseAccrual } from './accrual';
 
 export const BILL_PREFIX = 'bill:v1:';
 
@@ -53,6 +54,8 @@ export interface BillData {
   billNo?: string;
   /** Payment terms label, e.g. 'Net 30' (due date derived from bill date). */
   terms?: string;
+  /** Set on bills auto-created by a recurring template (idempotency key). */
+  recurring?: { templateId: string; templateName: string; occurrenceDate: string; key: string };
 }
 
 export interface Bill {
@@ -104,6 +107,14 @@ export const parseBillData = (description: unknown): BillData | null => {
       ...(categoryLines.length ? { categoryLines } : {}),
       ...(parsed?.billNo ? { billNo: String(parsed.billNo) } : {}),
       ...(parsed?.terms ? { terms: String(parsed.terms) } : {}),
+      ...(parsed?.recurring?.key ? {
+        recurring: {
+          templateId: String(parsed.recurring.templateId || ''),
+          templateName: String(parsed.recurring.templateName || ''),
+          occurrenceDate: String(parsed.recurring.occurrenceDate || ''),
+          key: String(parsed.recurring.key),
+        },
+      } : {}),
     };
   } catch {
     return null;
@@ -176,6 +187,14 @@ export const isInventoryPurchaseRow = (expense: { description?: string | null })
  * - Legacy single-category row: one line for the full amount.
  */
 export const expenseCategoryBreakdown = (expense: any): CategoryLine[] => {
+  const accrual = parseAccrual(expense?.description);
+  if (accrual) {
+    // Period-end accrual: expense in the accrual period; its reversal on the
+    // bill date negates it so the bill's own lines count exactly once.
+    return accrual.categoryLines.map(l => ({
+      ...l, amount: accrual.kind === 'reversal' ? -l.amount : l.amount,
+    }));
+  }
   const bill = parseBillData(expense?.description);
   if (bill) {
     if (bill.categoryLines?.length) return bill.categoryLines;
@@ -199,6 +218,8 @@ export const expenseCategoryBreakdown = (expense: any): CategoryLine[] => {
 
 /** Human memo/description for display (never raw JSON). */
 export const expenseMemo = (expense: any): string => {
+  const accrual = parseAccrual(expense?.description);
+  if (accrual) return accrual.memo || '';
   const bill = parseBillData(expense?.description);
   if (bill) return bill.description || '';
   const purchase = parseInventoryPurchase(expense?.description);
@@ -210,6 +231,8 @@ export const expenseMemo = (expense: any): string => {
 
 /** Payee/vendor for display. */
 export const expensePayee = (expense: any): string => {
+  const accrual = parseAccrual(expense?.description);
+  if (accrual) return accrual.vendor || '';
   const bill = parseBillData(expense?.description);
   if (bill) return bill.vendor || '';
   const purchase = parseInventoryPurchase(expense?.description);

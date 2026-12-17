@@ -906,7 +906,7 @@ const NewSale: React.FC = () => {
         {/* Header */}
         <div className="shrink-0 pl-14 md:pl-0">
           <h1 className="text-[36px] font-bold text-slate-900 tracking-tight">
-            {isEditing ? 'Edit Bill' : 'Billing'}
+            {isEditing ? 'Edit Bill' : 'POS'}
           </h1>
           <p className="text-slate-400 mt-1 text-base">
             {isEditing ? `Modifying Sale #${editSale.id.slice(-6).toUpperCase()}` : 'Select a category, then a flavour, then size and quantity.'}
@@ -929,7 +929,7 @@ const NewSale: React.FC = () => {
         {missingDishCount > 0 && (
           <div className="shrink-0 flex flex-col sm:flex-row sm:items-center gap-3 bg-amber-50 border border-amber-200 rounded-2xl p-4">
             <p className="flex-1 text-sm font-semibold text-amber-800">
-              {missingDishCount} of 40 menu dishes are not loaded in this shop yet. Load the restaurant menu once to start billing them. Nothing already in the shop is deleted.
+              {missingDishCount} of 40 menu dishes are not loaded in this shop yet. Load the restaurant menu once to start selling them at POS. Nothing already in the shop is deleted.
             </p>
             <button
               type="button"

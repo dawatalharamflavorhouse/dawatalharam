@@ -810,7 +810,7 @@ const Sales: React.FC = () => {
                               onClick={() => {
                                 if (window.confirm(
                                   `Edit sale #${sale.id.slice(-6).toUpperCase()} (${formatCurrency(sale.totalAmount)})?\n`
-                                  + 'It opens in Billing. On Update, the old sale is reversed exactly '
+                                  + 'It opens in POS. On Update, the old sale is reversed exactly '
                                   + '(recipe ingredients, COGS, cash/bank and customer udhaar) and the edited sale is recorded.')) {
                                   navigate('/sales/new', { state: { editSale: sale } });
                                 }

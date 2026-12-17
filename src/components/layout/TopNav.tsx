@@ -18,6 +18,8 @@ import {
   BookOpen,
   Boxes,
   ChevronDown,
+  Receipt,
+  Repeat,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConnectivity } from '../../hooks/useConnectivity';
@@ -45,7 +47,7 @@ interface NavTab {
 
 const TABS: NavTab[] = [
   { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, roles: ['admin'] },
-  { name: 'Billing', path: '/', icon: ShoppingCart, roles: ['admin', 'cashier'], alsoActive: ['/sales/new'] },
+  { name: 'POS', path: '/', icon: ShoppingCart, roles: ['admin', 'cashier'], alsoActive: ['/sales/new'] },
   {
     name: 'Sales',
     items: [
@@ -57,16 +59,18 @@ const TABS: NavTab[] = [
     name: 'Purchases',
     items: [
       { name: 'Expenses', path: '/expenses', icon: DollarSign, roles: ['admin', 'cashier'] },
+      { name: 'Bills', path: '/expenses?tab=bills', icon: Receipt, roles: ['admin', 'cashier'] },
+      { name: 'Recurring Bills', path: '/expenses?tab=recurring', icon: Repeat, roles: ['admin', 'cashier'] },
       { name: 'Inventory Items', path: '/inventory-items', icon: Boxes, roles: ['admin'] },
       { name: 'Recipes', path: '/recipes', icon: ChefHat, roles: ['admin'] },
     ],
   },
+  { name: 'Finance', path: '/cash', icon: Landmark, roles: ['admin'] },
   {
     name: 'Accounting',
     items: [
       { name: 'Chart of Accounts', path: '/chart-of-accounts', icon: BookOpen, roles: ['admin'] },
       { name: 'Reports', path: '/reports/detailed', icon: FileText, roles: ['admin'] },
-      { name: 'Manage Cash', path: '/cash', icon: Landmark, roles: ['admin'] },
     ],
   },
   { name: 'Settings', path: '/settings', icon: Settings, roles: ['admin'] },
@@ -112,7 +116,7 @@ const TopNav: React.FC = () => {
   useEffect(() => {
     setOpenMenu(null);
     setMobileOpen(false);
-  }, [location.pathname]);
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -146,8 +150,14 @@ const TopNav: React.FC = () => {
       : tab)
     .filter((tab) => tab.items ? tab.items.length > 0 : (tab.roles || []).includes(role));
 
-  const isPathActive = (path: string, alsoActive?: string[]) =>
-    location.pathname === path || (alsoActive || []).includes(location.pathname);
+  const isPathActive = (path: string, alsoActive?: string[]) => {
+    const [pathname, query] = path.split('?');
+    if ((alsoActive || []).includes(location.pathname)) return true;
+    if (location.pathname !== pathname) return false;
+    // Deep links like /expenses?tab=bills highlight only on that tab;
+    // the plain /expenses item highlights when no tab param is set.
+    return query ? location.search === `?${query}` : !location.search.includes('tab=');
+  };
   const isTabActive = (tab: NavTab) =>
     tab.items
       ? tab.items.some((i) => isPathActive(i.path, i.alsoActive))

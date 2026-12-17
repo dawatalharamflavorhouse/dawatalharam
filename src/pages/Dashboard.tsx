@@ -53,6 +53,10 @@ import { useAuth } from '../contexts/AuthContext';
 // useDocument kept for future single-doc needs
 import { toDisplayDate } from '../lib/dates';
 import { parseBottleSizeMl } from '../lib/bottles';
+import { expenseCategoryBreakdown, toBill } from '../lib/bills';
+import { accrualSignedAmount, parseAccrual } from '../lib/accrual';
+import { ingredientValue, isIngredient, purchasedValue } from '../lib/recipes';
+import { readyMadeProducts } from '../lib/accounting';
 
 // Use aggregations for historical trends
 import { useDashboardAggregations, useDateRangeRows, DateRangeQuery } from '../hooks/useDashboardAggregations';
@@ -86,6 +90,14 @@ const Dashboard: React.FC = () => {
   const { products, productsLoading } = useData();
 
   const financeAccountsRaw = useLiveQuery(() => db.financeAccounts.toArray(), []);
+  const allExpensesRaw = useLiveQuery(
+    () => (shopId ? db.expenses.where('shopId').equals(shopId).toArray() : Promise.resolve([])),
+    [shopId],
+  );
+  const customersRaw = useLiveQuery(
+    () => (shopId ? db.customers.where('shopId').equals(shopId).toArray() : Promise.resolve([])),
+    [shopId],
+  );
   const financeTransactionsRaw = useLiveQuery(() => db.financeTransactions.toArray(), []);
   const linkedSummariesRaw = useLiveQuery(() => db.linkedShopSummaries.toArray(), []);
   const queueOpsRaw = useLiveQuery(() => db.syncQueue.toArray(), []);
@@ -243,7 +255,27 @@ const Dashboard: React.FC = () => {
     .filter(c => c.creditType === 'customer' && c.transactionType === 'taken')
     .reduce((acc, c) => acc + (Number(c.amount) || 0), 0);
 
-  const periodExpenseTotal = periodExpense.reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
+  // Accrual expenses: Category lines on bill/expense/accrual date; inventory
+  // item lines capitalise (not expense), accrual reversals negate.
+  const periodExpenseTotal = periodExpense.reduce(
+    (acc, e) => acc + expenseCategoryBreakdown(e).reduce((a, l) => a + l.amount, 0), 0);
+
+  // Restaurant accounts strip: payables, accruals, receivables, inventory.
+  const billsPayableTotal = (allExpensesRaw || []).reduce((acc, e) => {
+    const bill = toBill(e);
+    return acc + (bill ? Math.max(0, bill.balance) : 0);
+  }, 0);
+  const openBillsCount = (allExpensesRaw || []).filter(e => {
+    const bill = toBill(e);
+    return !!bill && bill.balance > 0;
+  }).length;
+  const accruedExpensesTotal = (allExpensesRaw || []).reduce(
+    (acc, e) => acc + (parseAccrual(e.description) ? accrualSignedAmount(e) : 0), 0);
+  const receivablesTotal = (customersRaw || []).reduce(
+    (acc, c: any) => acc + Math.max(0, Number(c.creditBalance) || 0), 0);
+  const inventoryValueTotal = products.filter(isIngredient)
+    .reduce((acc, prod) => acc + ingredientValue(prod), 0)
+    + readyMadeProducts(products).reduce((acc, prod) => acc + purchasedValue(prod), 0);
 
   // Sales Trend Data (Last 30 business days) is now provided by useDashboardAggregations
   const salesTrendData = trendData;
@@ -347,7 +379,7 @@ const Dashboard: React.FC = () => {
           </div>
           {isAdmin && (
             <Link to="/cash" className="text-xs font-bold text-amber-800 underline shrink-0">
-              Review in Manage Cash
+              Review in Finance
             </Link>
           )}
         </div>
@@ -365,7 +397,7 @@ const Dashboard: React.FC = () => {
               to="/cash"
               className="ml-auto inline-flex items-center gap-1.5 text-xs font-bold text-violet-700 hover:text-violet-800 bg-violet-50 hover:bg-violet-100 px-3 py-1.5 rounded-xl transition-colors"
             >
-              Manage Cash
+              Finance
               <ArrowRight size={14} />
             </Link>
           )}
@@ -561,6 +593,50 @@ const Dashboard: React.FC = () => {
 
 
       </div>
+      {/* Restaurant accounts + quick actions */}
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2 px-2">
+          <Landmark className="text-violet-600" size={22} />
+          <h2 className="text-xl font-bold text-slate-900">Restaurant Accounts</h2>
+          <div className="ml-auto flex flex-wrap gap-2">
+            {[
+              ['POS', '/'], ['Bills', '/expenses?tab=bills'],
+              ['Recurring Bills', '/expenses?tab=recurring'], ['Finance', '/cash'],
+              ['Reports', '/reports/detailed'],
+            ].map(([label, path]) => (
+              <Link key={path} to={path}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300/60 px-3.5 py-2 rounded-full transition-colors">
+                {label} <ArrowRight size={13} />
+              </Link>
+            ))}
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+          <Link to="/expenses?tab=bills" className="block">
+            <MetricCard title="BILLS PAYABLE (AP)" value={formatCurrency(billsPayableTotal)}
+              icon={<DollarSign size={24} className="text-violet-700" />}
+              colorClass="metric-card-orange shadow-orange-500/20"
+              extra={`${openBillsCount} open bill(s)`} />
+          </Link>
+          <MetricCard title="ACCRUED EXPENSES" value={formatCurrency(accruedExpensesTotal)}
+            icon={<Activity size={24} className="text-violet-700" />}
+            colorClass="metric-card-violet shadow-violet-500/20"
+            extra="Period-end accruals pending bill" />
+          <Link to="/customers" className="block">
+            <MetricCard title="RECEIVABLES (UDHAAR)" value={formatCurrency(receivablesTotal)}
+              icon={<Banknote size={24} className="text-violet-700" />}
+              colorClass="metric-card-cyan shadow-cyan-500/20"
+              extra="Customer credit balances" />
+          </Link>
+          <Link to="/inventory-items" className="block">
+            <MetricCard title="INVENTORY VALUE (WAC)" value={formatCurrency(inventoryValueTotal)}
+              icon={<Package size={24} className="text-violet-700" />}
+              colorClass="metric-card-emerald shadow-emerald-500/20"
+              extra="Ingredients + ready-made at weighted average" />
+          </Link>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 gap-8">
         <div className="glass-card p-6">
           <div className="flex items-center justify-between mb-8">

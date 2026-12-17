@@ -83,6 +83,10 @@ export const recordInventoryPurchase = async (params: {
   terms?: string;
   paymentMethod?: string;
   refNo?: string;
+  /** Deterministic row id (recurring occurrence idempotency). */
+  expenseId?: string;
+  /** Recurring template link stored on the generated bill. */
+  recurring?: { templateId: string; templateName: string; occurrenceDate: string; key: string };
 }): Promise<RecordedPurchase> => {
   const { shopId, actor } = params;
   // Merge duplicate items into one line (weighted rate).
@@ -152,7 +156,7 @@ export const recordInventoryPurchase = async (params: {
   } else if (params.payment.kind === 'bill') {
     const now = new Date().toISOString();
     const row: ExpenseRow = {
-      id: crypto.randomUUID(),
+      id: params.expenseId || crypto.randomUUID(),
       shopId,
       category: categoryLines[0]?.category || INVENTORY_PURCHASE_CATEGORY,
       description: serializeBill({
@@ -165,6 +169,7 @@ export const recordInventoryPurchase = async (params: {
         ...(categoryLines.length ? { categoryLines } : {}),
         ...(params.billNo ? { billNo: params.billNo } : {}),
         ...(params.terms ? { terms: params.terms } : {}),
+        ...(params.recurring ? { recurring: params.recurring } : {}),
       }),
       amount: totalWhole,
       expenseDate: dateIso,

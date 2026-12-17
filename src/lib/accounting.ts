@@ -11,6 +11,7 @@ import { READY_MADE_CATEGORY, dishModeOf, ingredientValue, isIngredient, purchas
 import { MENU_DISHES } from './menuData';
 import { INVENTORY_PURCHASE_CATEGORY, INVENTORY_PURCHASE_PREFIX, parseInventoryPurchase, purchaseLinesTotal } from './inventory';
 import { categoryLinesTotal } from './categoryLines';
+import { accrualSignedAmount, parseAccrual } from './accrual';
 
 const MENU_DISH_CATEGORY = new Map(MENU_DISHES.map(d => [d.name, d.category]));
 
@@ -121,6 +122,8 @@ export interface BalanceSheet {
   inventoryReadyMade: number;
   totalAssets: number;
   accountsPayable: number;
+  /** Period-end accruals not yet reversed by their bill (Accrued Expenses). */
+  accruedExpenses: number;
   totalLiabilities: number;
   retainedEarnings: number;
   /** Balancing opening equity: Assets - Liabilities - Retained Earnings. */
@@ -179,11 +182,21 @@ export const balanceSheet = (data: AccountingData, asOf: Date): BalanceSheet => 
   }
   accountsPayable = money(accountsPayable);
 
+  let accruedExpenses = 0;
+  for (const expense of data.expenses) {
+    if (!parseAccrual(expense.description)) continue;
+    const d = dateOf(expense.expenseDate);
+    if (!d || d.getTime() > asOf.getTime()) continue;
+    accruedExpenses += accrualSignedAmount(expense);
+  }
+  accruedExpenses = money(accruedExpenses);
+  const totalLiabilities = money(accountsPayable + accruedExpenses);
+
   const epoch = new Date('2000-01-01T00:00:00');
   const retainedEarnings = profitAndLoss(data, epoch, asOf).netProfit;
-  const openingBalanceEquity = money(totalAssets - accountsPayable - retainedEarnings);
+  const openingBalanceEquity = money(totalAssets - totalLiabilities - retainedEarnings);
   const totalEquity = money(openingBalanceEquity + retainedEarnings);
-  const totalLiabilitiesAndEquity = money(accountsPayable + totalEquity);
+  const totalLiabilitiesAndEquity = money(totalLiabilities + totalEquity);
   return {
     cashAndBank,
     totalCashAndBank,
@@ -193,7 +206,8 @@ export const balanceSheet = (data: AccountingData, asOf: Date): BalanceSheet => 
     inventoryReadyMade,
     totalAssets,
     accountsPayable,
-    totalLiabilities: accountsPayable,
+    accruedExpenses,
+    totalLiabilities,
     retainedEarnings,
     openingBalanceEquity,
     totalEquity,
