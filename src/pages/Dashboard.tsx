@@ -634,7 +634,7 @@ const Dashboard: React.FC = () => {
       <div className="flex justify-center pt-4">
         <div className="bg-gradient-to-r from-violet-600 to-fuchsia-600 p-[1px] rounded-full shadow-lg shadow-violet-600/20">
           <div className="bg-[#171310] px-6 py-1.5 rounded-full text-[10px] font-bold text-amber-300 uppercase tracking-widest">
-            Powered by Zynta Tech
+            Powered by Talha Abbasi
           </div>
         </div>
       </div>
