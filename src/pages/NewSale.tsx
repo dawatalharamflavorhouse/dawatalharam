@@ -905,7 +905,7 @@ const NewSale: React.FC = () => {
       <div className="flex flex-col gap-6 min-w-0 xl:h-full overflow-visible xl:overflow-hidden order-2 xl:order-1">
         {/* Header */}
         <div className="shrink-0 pl-14 md:pl-0">
-          <h1 className="text-[32px] font-extrabold text-slate-900 tracking-tight">
+          <h1 className="text-[36px] font-bold text-slate-900 tracking-tight">
             {isEditing ? 'Edit Bill' : 'Billing'}
           </h1>
           <p className="text-slate-400 mt-1 text-base">
@@ -921,7 +921,7 @@ const NewSale: React.FC = () => {
             placeholder="Search dish or category..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-14 pr-6 py-4 bg-white border border-slate-200 rounded-2xl text-slate-900 text-lg placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-violet-500/10 focus:border-violet-300 transition-all shadow-sm h-16"
+            className="w-full pl-14 pr-6 py-4 premium-panel text-slate-900 text-lg placeholder:text-slate-400 focus:outline-none transition-all h-16"
           />
         </div>
 
@@ -954,14 +954,14 @@ const NewSale: React.FC = () => {
                   type="button"
                   onClick={() => setSelectedCategory(category)}
                   className={cn(
-                    "rounded-2xl border-2 px-3 py-3.5 text-left transition-all active:scale-[0.98]",
+                    "rounded-2xl border px-3 py-4 text-left transition-all active:scale-[0.98] min-h-[68px]",
                     isActive
-                      ? "bg-violet-600 border-violet-600 text-white shadow-lg shadow-violet-600/25"
-                      : "bg-white border-slate-200 text-slate-700 hover:border-violet-300 hover:bg-violet-50"
+                      ? "premium-dark border-amber-400/60 text-amber-50 shadow-lg shadow-black/25"
+                      : "premium-panel text-slate-700 hover:border-amber-400/70 hover:-translate-y-0.5"
                   )}
                 >
                   <span className="block text-sm font-extrabold leading-tight">{category}</span>
-                  <span className={cn("block text-xs font-semibold mt-1", isActive ? "text-violet-100" : "text-slate-400")}>
+                  <span className={cn("block text-xs font-semibold mt-1", isActive ? "text-amber-300" : "text-slate-400")}>
                     {count} flavours
                   </span>
                 </button>
@@ -984,14 +984,14 @@ const NewSale: React.FC = () => {
                 type="button"
                 onClick={() => openDishModal(dish)}
                 className={cn(
-                  "bg-white border rounded-[24px] p-6 transition-all text-left flex flex-col",
+                  "premium-panel p-6 transition-all text-left flex flex-col hover:-translate-y-0.5 hover:shadow-[0_22px_40px_-24px_rgba(87,64,20,.55)]",
                   isLoaded
-                    ? "border-slate-200 hover:border-violet-300 hover:shadow-lg active:scale-[0.99]"
+                    ? "hover:border-amber-400/80 active:scale-[0.99]"
                     : "border-slate-200 opacity-70 hover:border-amber-300"
                 )}
               >
                 <div className="flex items-start justify-between mb-4">
-                  <div className="w-12 h-12 rounded-2xl flex items-center justify-center shadow-sm bg-amber-50 text-amber-600">
+                  <div className="w-12 h-12 rounded-full flex items-center justify-center shadow-inner bg-gradient-to-br from-amber-100 to-amber-200 text-amber-700 border border-amber-300/60">
                     <UtensilsCrossed size={24} />
                   </div>
                   <span className={cn(
@@ -1002,14 +1002,14 @@ const NewSale: React.FC = () => {
                   </span>
                 </div>
                 <div className="flex-1">
-                  <h3 className="text-xl font-bold text-slate-900 mb-1 leading-tight">{dish.name}</h3>
+                  <h3 className="text-xl font-bold text-slate-900 mb-1 leading-tight font-display">{dish.name}</h3>
                   <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-4">
                     {dish.sizeType === 'kg' ? 'Half / Full / kg' : dish.sizeType === 'portion' ? 'Half / Full' : 'Per piece'}
                   </p>
                 </div>
                 <div className="flex items-end justify-between mt-auto gap-2">
-                  <p className="text-base font-extrabold tracking-tight text-violet-600">{priceHint}</p>
-                  <span className="w-12 h-12 shrink-0 flex items-center justify-center bg-slate-50 text-slate-600 rounded-xl">
+                  <p className="text-base font-extrabold tracking-tight text-amber-700">{priceHint}</p>
+                  <span className="w-12 h-12 shrink-0 flex items-center justify-center btn-gold rounded-full">
                     <Plus size={22} />
                   </span>
                 </div>
@@ -1030,16 +1030,16 @@ const NewSale: React.FC = () => {
       </div>
 
       {/* Right Panel: Cart & Checkout */}
-      <div className="flex flex-col bg-white border border-slate-200 rounded-[32px] overflow-hidden shadow-sm h-auto xl:h-full min-h-0 order-1 xl:order-2">
+      <div className="flex flex-col premium-panel !rounded-[28px] overflow-hidden h-auto xl:h-full min-h-0 order-1 xl:order-2">
         {/* Cart Header */}
-        <div className="px-5 py-4 flex items-center justify-between border-b border-slate-100 shrink-0">
+        <div className="px-5 py-4 flex items-center justify-between premium-dark border-b border-amber-500/30 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 flex items-center justify-center text-violet-600">
+            <div className="w-10 h-10 rounded-full bg-amber-400/15 border border-amber-400/40 flex items-center justify-center text-amber-300">
               <ShoppingCart size={20} />
             </div>
-            <h2 className="text-lg font-bold text-slate-900">Current Order</h2>
+            <h2 className="text-lg font-bold text-amber-50">Current Order</h2>
           </div>
-          <span className="bg-violet-600 text-white px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">
+          <span className="btn-gold px-3 py-1.5 rounded-full text-xs">
             {cart.reduce((acc, i) => acc + i.quantity, 0)} Items
           </span>
         </div>
@@ -1190,7 +1190,7 @@ const NewSale: React.FC = () => {
                     activeIconColor = "text-amber-600";
                     inactiveIconColor = "text-amber-500";
                   } else { // split
-                    activeStyles = "bg-violet-50 border-violet-500 text-violet-700 shadow-[0_2px_8px_-2px_rgba(139,92,246,0.25)]";
+                    activeStyles = "bg-amber-50 border-amber-500 text-amber-800 shadow-[0_2px_8px_-2px_rgba(184,145,47,0.35)]";
                     activeIconColor = "text-violet-600";
                     inactiveIconColor = "text-slate-600";
                   }
@@ -1295,7 +1295,7 @@ const NewSale: React.FC = () => {
           <div className="pt-2 border-t border-slate-100">
             <div className="flex justify-between items-end">
               <span className="text-xl font-black text-slate-900 mb-[2px]">Total</span>
-              <span className="text-[32px] leading-none font-black text-violet-600 tracking-tight">{formatCurrency(totalAmount)}</span>
+              <span className="text-[34px] leading-none font-black text-amber-700 tracking-tight font-display">{formatCurrency(totalAmount)}</span>
             </div>
           </div>
 
@@ -1303,7 +1303,7 @@ const NewSale: React.FC = () => {
           <button
             onClick={handleCompleteSale}
             disabled={isProcessing || cart.length === 0}
-            className="w-full h-14 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-[20px] shadow-[0_8px_20px_-6px_rgba(139,92,246,0.5)] hover:shadow-[0_12px_24px_-8px_rgba(139,92,246,0.6)] focus:ring-4 focus:ring-violet-500/30 transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none flex items-center justify-center gap-3 text-lg"
+            className="w-full h-16 btn-gold rounded-[20px] focus:outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-3 text-lg uppercase tracking-widest"
           >
             {isProcessing ? (
               <div className="w-6 h-6 border-3 border-white/30 border-t-white rounded-full animate-spin"></div>
@@ -1335,7 +1335,7 @@ const NewSale: React.FC = () => {
         const canAdd = !!product && unitPrice > 0 && dishCount > 0 && (!isCustomKg || customKgValid);
         return (
           <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-[32px] w-full max-w-md shadow-2xl animate-in zoom-in duration-300 overflow-hidden border border-slate-200 max-h-[92vh] overflow-y-auto">
+            <div className="premium-panel !rounded-[28px] w-full max-w-md shadow-2xl animate-in zoom-in duration-300 overflow-hidden max-h-[92vh] overflow-y-auto">
               <div className="p-6 border-b border-slate-100 flex items-center justify-between">
                 <div>
                   <h2 className="text-2xl font-bold text-slate-900 tracking-tight leading-tight">{dish.name}</h2>
@@ -1469,7 +1469,7 @@ const NewSale: React.FC = () => {
                       : undefined,
                   )}
                   disabled={!canAdd}
-                  className="w-full h-16 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-[20px] shadow-[0_8px_20px_-6px_rgba(139,92,246,0.5)] transition-all active:scale-[0.98] text-lg focus:ring-4 focus:ring-violet-500/30 outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full h-16 btn-gold rounded-[20px] transition-all text-lg uppercase tracking-widest outline-none disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Add to Cart · {formatCurrency(lineTotal)}
                 </button>

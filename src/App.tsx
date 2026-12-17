@@ -26,7 +26,7 @@ import InventoryItems from './pages/InventoryItems';
 
 const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return (
-    <div className="flex min-h-screen bg-content-bg">
+    <div className="flex min-h-screen">
       <Sidebar />
       <main className="flex-1 lg:ml-64 p-4 lg:p-8 overflow-x-hidden">
         <div className="max-w-[1600px] mx-auto">
@@ -46,9 +46,11 @@ function App() {
         <Router>
           <Toaster position="top-right" toastOptions={{
             style: {
-              background: '#fff',
-              color: '#1e293b',
-              border: '1px solid #e2e8f0',
+              background: '#1d1710',
+              color: '#f7efdb',
+              border: '1px solid rgba(212,175,90,.45)',
+              borderRadius: '14px',
+              boxShadow: '0 18px 40px -18px rgba(0,0,0,.65)',
             },
           }} />
           <PwaUpdatePrompt />

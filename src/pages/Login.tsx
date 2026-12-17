@@ -74,11 +74,11 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#171310] flex items-center justify-center p-4 selection:bg-violet-100 selection:text-violet-900 font-sans">
+    <div className="min-h-screen premium-dark flex items-center justify-center p-4 selection:bg-amber-200 selection:text-amber-900 font-sans">
       <div className="w-full max-w-[440px]">
         {/* Logo Section */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-28 h-28 rounded-2xl bg-black shadow-md border border-amber-500/40 mb-6 overflow-hidden">
+          <div className="inline-flex items-center justify-center w-32 h-32 rounded-full bg-black shadow-[0_20px_50px_-20px_rgba(212,175,90,.65)] border-2 border-amber-400/60 mb-6 overflow-hidden ring-8 ring-amber-400/10">
             <img src="/logo.svg" alt="Dawat Al-Haram – Flavour House Logo" className="w-full h-full object-cover" />
           </div>
           <h1 className="text-2xl font-semibold text-amber-50 tracking-tight mb-2 font-display">
@@ -94,17 +94,17 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
         </div>
 
         {/* Main Card */}
-        <div className="bg-card-bg rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.35)] border border-violet-900 p-8">
+        <div className="rounded-[28px] bg-[#211a12]/90 backdrop-blur shadow-[0_30px_70px_-25px_rgba(0,0,0,.85)] border border-amber-500/30 p-8">
           <form onSubmit={handleSubmit} className="space-y-5">
             <fieldset disabled={isBusy} className="space-y-5 disabled:opacity-80 transition-opacity">
               {/* Email Input */}
               <div className="space-y-1.5">
-                <label className="block text-sm font-medium text-slate-700">Email</label>
+                <label className="block text-xs font-black uppercase tracking-[0.16em] text-amber-200/80">Email</label>
                 <input
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-slate-900 text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-500 transition-shadow shadow-sm"
+                  className="w-full px-3.5 py-2.5 bg-white/[0.06] border border-amber-200/25 rounded-xl text-amber-50 text-sm placeholder-amber-100/35 focus:outline-none transition-shadow"
                   placeholder="Enter your email"
                   required
                 />
@@ -114,12 +114,12 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
               {view !== 'reset' && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="block text-sm font-medium text-slate-700">Password</label>
+                    <label className="block text-xs font-black uppercase tracking-[0.16em] text-amber-200/80">Password</label>
                     {view === 'login' && (
                       <button
                         type="button"
                         onClick={() => setView('reset')}
-                        className="text-sm font-medium text-violet-600 hover:text-violet-700 transition-colors focus:outline-none"
+                        className="text-sm font-bold text-amber-300 hover:text-amber-200 transition-colors focus:outline-none"
                       >
                         Forgot password?
                       </button>
@@ -130,7 +130,7 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
                       type={showPassword ? 'text' : 'password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-slate-900 text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-500 transition-shadow shadow-sm"
+                      className="w-full px-3.5 py-2.5 bg-white/[0.06] border border-amber-200/25 rounded-xl text-amber-50 text-sm placeholder-amber-100/35 focus:outline-none transition-shadow"
                       placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢"
                       required
                     />
@@ -151,9 +151,9 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
                   <input 
                     type="checkbox" 
                     id="remember"
-                    className="w-4 h-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500/30 focus:ring-offset-0 cursor-pointer transition-all" 
+                    className="w-4 h-4 rounded border-amber-200/40 bg-white/10 accent-amber-500 cursor-pointer transition-all" 
                   />
-                  <label htmlFor="remember" className="text-sm text-slate-600 cursor-pointer select-none">Remember for 30 days</label>
+                  <label htmlFor="remember" className="text-sm text-amber-100/70 cursor-pointer select-none">Remember for 30 days</label>
                 </div>
               )}
 
@@ -161,7 +161,7 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
               <button
                 type="submit"
                 disabled={isBusy}
-                className="w-full py-2.5 px-4 bg-violet-600 hover:bg-violet-700 text-white font-medium text-sm rounded-lg shadow-sm shadow-violet-600/20 focus:outline-none focus:ring-2 focus:ring-violet-500 focus:ring-offset-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="w-full py-3.5 px-4 btn-gold text-sm rounded-2xl focus:outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 uppercase tracking-widest"
               >
                 {isBusy ? (
                   <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
@@ -175,24 +175,24 @@ const Login: React.FC<LoginProps> = ({ initialView }) => {
           {/* View Toggle */}
           <div className="mt-6 text-center">
             {view === 'login' ? (
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-amber-100/60">
                 Don't have an account?{' '}
                 <button
                   type="button"
                   onClick={() => setView('signup')}
                   disabled={isBusy}
-                  className="font-medium text-violet-600 hover:text-violet-700 transition-colors focus:outline-none"
+                  className="font-bold text-amber-300 hover:text-amber-200 transition-colors focus:outline-none"
                 >
                   Sign up
                 </button>
               </p>
             ) : (
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-amber-100/60">
                 <button
                   type="button"
                   onClick={() => setView('login')}
                   disabled={isBusy}
-                  className="font-medium text-slate-600 hover:text-slate-900 focus:outline-none flex items-center justify-center gap-1 w-full"
+                  className="font-bold text-amber-200 hover:text-amber-50 focus:outline-none flex items-center justify-center gap-1 w-full"
                 >
                   â† Back to login
                 </button>

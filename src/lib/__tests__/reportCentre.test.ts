@@ -86,7 +86,10 @@ test('customize: hide zero rows keeps totals; negative formats', () => {
 
 test('restaurant theme tokens: charcoal/gold/cream, no neon palette', () => {
   const css = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
-  assert.ok(css.includes('--color-sidebar: #171310'));
+  assert.ok(css.includes('--color-sidebar: #14100c'));
+  assert.ok(css.includes('--color-gold-500: #b8912f'));
+  assert.ok(css.includes('.premium-dark'));
+  assert.ok(css.includes('.btn-gold'));
   assert.ok(css.includes('--color-content-bg: #faf6ee'));
   assert.ok(css.includes('--color-violet-600: #8f6f1f'));
   assert.ok(css.includes('--font-display: "Playfair Display"'));

@@ -13,7 +13,16 @@
   --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-sidebar: #171310;
+  --color-sidebar: #14100c;
+  --color-gold-300: #e7cf8f;
+  --color-gold-400: #d4af5a;
+  --color-gold-500: #b8912f;
+  --color-gold-600: #96741f;
+  --color-ink-800: #241c14;
+  --color-ink-900: #171310;
+  --color-cream-50: #fffdf8;
+  --color-cream-100: #faf6ee;
+  --color-cream-200: #f1e7d0;
   --color-content-bg: #faf6ee;
   --color-card-bg: #fffdf8;
   --color-primary-gradient-start: #8f6f1f;
@@ -137,6 +146,26 @@
   --color-slate-800: #3d3527;
   --color-slate-900: #292219;
   --color-slate-950: #171310;
+
+  /* Amber/yellow = antique gold (premium accents) */
+  --color-amber-50: #fbf4df; --color-amber-100: #f5e8bd; --color-amber-200: #ecd28c;
+  --color-amber-300: #dfba5c; --color-amber-400: #cfa53e; --color-amber-500: #b8912f;
+  --color-amber-600: #96741f; --color-amber-700: #7a5c17; --color-amber-800: #5f4712; --color-amber-900: #46340d;
+  --color-yellow-50: #fbf4df; --color-yellow-100: #f5e8bd; --color-yellow-200: #ecd28c;
+  --color-yellow-300: #dfba5c; --color-yellow-400: #cfa53e; --color-yellow-500: #b8912f;
+  --color-yellow-600: #96741f; --color-yellow-700: #7a5c17;
+  /* Orange = terracotta */
+  --color-orange-50: #fbf0e8; --color-orange-100: #f6ddcb; --color-orange-200: #ecb992;
+  --color-orange-300: #de925c; --color-orange-400: #cf7438; --color-orange-500: #b85c26;
+  --color-orange-600: #9a4a1e; --color-orange-700: #7c3b18;
+  /* Red = muted brick */
+  --color-red-50: #fdf1ec; --color-red-100: #f9ddd2; --color-red-200: #f1bda9;
+  --color-red-300: #e2937a; --color-red-400: #cf6b4d; --color-red-500: #b84e30;
+  --color-red-600: #9c3f26; --color-red-700: #7f3320;
+  /* Gray = warm stone */
+  --color-gray-50: #faf8f3; --color-gray-100: #f3efe4; --color-gray-200: #e7e0cd;
+  --color-gray-300: #d5c9ab; --color-gray-400: #a89a7c; --color-gray-500: #857757;
+  --color-gray-600: #6b5f45; --color-gray-700: #554a37; --color-gray-800: #3d3527; --color-gray-900: #292219;
 }
 
 @layer base {
@@ -186,6 +215,91 @@
 ::-webkit-scrollbar-thumb {
   @apply bg-slate-300 rounded-full hover:bg-slate-400 transition-colors;
 }
+
+/* ================================================================== */
+/* Premium restaurant design layer (dark + gold, Talha 2026-12-18)   */
+/* ================================================================== */
+@layer base {
+  body {
+    background:
+      radial-gradient(1100px 500px at 85% -10%, rgba(212,175,90,.14), transparent 60%),
+      radial-gradient(800px 420px at -10% 110%, rgba(184,92,38,.08), transparent 55%),
+      linear-gradient(180deg, #fbf7ec 0%, #f7f0df 100%);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  h1 { font-family: var(--font-display); letter-spacing: .01em; }
+  h2 { font-family: var(--font-display); letter-spacing: .01em; }
+  ::selection { background: #e7cf8f; color: #241c14; }
+  :focus-visible { outline: 2px solid #b8912f; outline-offset: 2px; border-radius: 6px; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  input, select, textarea { transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease; }
+  input:focus, select:focus, textarea:focus { border-color: #cfa53e !important; box-shadow: 0 0 0 3px rgba(207,165,62,.22) !important; outline: none; }
+  /* Elegant tables everywhere */
+  table thead th {
+    background: linear-gradient(180deg, #f7efdb, #f1e7d0) !important;
+    color: #6b5518 !important;
+    text-transform: uppercase; letter-spacing: .08em; font-size: 11px;
+    border-bottom: 1px solid #e3d3a8 !important;
+  }
+  table tbody tr { transition: background-color .12s ease; }
+  table tbody tr:hover { background-color: rgba(231,207,143,.16) !important; }
+}
+.glass-card {
+  background: linear-gradient(180deg, #fffefa 0%, #fdf9ef 100%);
+  border: 1px solid #e9dcbc;
+  border-radius: 1.25rem;
+  box-shadow: 0 1px 2px rgba(87,64,20,.05), 0 10px 30px -18px rgba(87,64,20,.35);
+}
+.sidebar-item-active {
+  background: linear-gradient(90deg, #d4af5a, #b8912f);
+  color: #1c1508; box-shadow: 0 8px 20px -8px rgba(212,175,90,.7);
+}
+.metric-card-violet,.metric-card-pink,.metric-card-cyan,.metric-card-red,.metric-card-orange,.metric-card-emerald {
+  background: linear-gradient(160deg, #fffefa 0%, #fbf3df 100%);
+  border: 1px solid #e9dcbc; border-top: 3px solid var(--color-gold-500);
+  border-radius: 1.25rem;
+  box-shadow: 0 1px 2px rgba(87,64,20,.05), 0 14px 34px -20px rgba(87,64,20,.45);
+}
+.metric-card-violet p.text-3xl,.metric-card-pink p.text-3xl,.metric-card-cyan p.text-3xl,
+.metric-card-red p.text-3xl,.metric-card-orange p.text-3xl,.metric-card-emerald p.text-3xl {
+  font-family: var(--font-display); font-weight: 700; color: #241c14;
+}
+.btn-gold {
+  background: linear-gradient(180deg, #e0be6a, #b8912f); color: #1c1508; font-weight: 800;
+  border: 1px solid #96741f; box-shadow: 0 10px 24px -10px rgba(184,145,47,.8), inset 0 1px 0 rgba(255,255,255,.45);
+  transition: filter .15s ease, transform .1s ease;
+}
+.btn-gold:hover { filter: brightness(1.06); }
+.btn-gold:active { transform: scale(.98); }
+.premium-panel {
+  background: linear-gradient(180deg, #fffefa, #fdf9ef);
+  border: 1px solid #e9dcbc; border-radius: 1.25rem;
+  box-shadow: 0 1px 2px rgba(87,64,20,.05), 0 14px 34px -22px rgba(87,64,20,.5);
+}
+.gold-rule { height: 1px; background: linear-gradient(90deg, transparent, #cfa53e, transparent); }
+.premium-dark {
+  background:
+    radial-gradient(700px 340px at 50% -10%, rgba(212,175,90,.20), transparent 60%),
+    linear-gradient(180deg, #1d1710 0%, #120e09 100%);
+  color: #f7efdb;
+}
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: #d8c491; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #b8912f; }
+
+/* Primary actions everywhere: gold, dark text (was white on violet) */
+button.bg-violet-600, a.bg-violet-600 {
+  background: linear-gradient(180deg, #e0be6a, #b8912f) !important;
+  color: #1c1508 !important; border: 1px solid #96741f;
+  box-shadow: 0 10px 24px -12px rgba(184,145,47,.85), inset 0 1px 0 rgba(255,255,255,.45);
+}
+button.bg-violet-600:hover, a.bg-violet-600:hover { filter: brightness(1.06); }
+.bg-white { background-color: #fffdf8; }
+.shadow-sm { box-shadow: 0 1px 2px rgba(87,64,20,.06), 0 10px 26px -20px rgba(87,64,20,.45); }
+
 /* QBO report printing: clean white report page only — no sidebar,
    toolbar, tabs or colours. */
 @media print {

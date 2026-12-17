@@ -251,23 +251,23 @@ const Dashboard: React.FC = () => {
   return (
     <div className="space-y-8 animate-in fade-in duration-500 pb-12">
       {/* Header */}
-      <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 glass-card p-6">
+      <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 premium-dark rounded-[28px] border border-amber-500/30 p-7 shadow-[0_24px_50px_-28px_rgba(0,0,0,.7)]">
         <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-violet-600 flex items-center justify-center text-white shadow-lg shadow-violet-600/20">
+          <div className="w-14 h-14 rounded-full btn-gold flex items-center justify-center">
             <Activity size={24} />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Business Overview</h1>
-            <p className="text-slate-500 text-sm">Business analytics for your shop</p>
+            <h1 className="text-3xl font-bold text-amber-50 tracking-tight">Business Overview</h1>
+            <p className="text-amber-100/65 text-sm">Restaurant analytics, sales and accounts at a glance</p>
             <div className="flex items-center gap-3 mt-2">
               <button
                 onClick={handleRefreshAll}
-                className="bg-violet-100 hover:bg-violet-200 text-violet-700 px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1.5 transition-colors"
+                className="bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 border border-amber-400/30 px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1.5 transition-colors"
               >
                 <RefreshCw size={10} />
                 Refresh Data
               </button>
-              <span className="bg-blue-100 text-blue-700 px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1.5">
+              <span className="bg-white/10 text-amber-100/80 border border-white/15 px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1.5">
                 <Clock size={10} />
                 PKT (UTC+5)
               </span>
@@ -276,28 +276,28 @@ const Dashboard: React.FC = () => {
         </div>
 
         <div className="flex flex-col sm:flex-row items-center gap-3">
-          <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-xl">
+          <div className="flex items-center gap-2 bg-white/10 border border-amber-400/25 p-1 rounded-full">
             <button
               onClick={() => { setActivePeriod('daily'); setStartDateStr(''); setEndDateStr(''); }}
-              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'daily' ? 'bg-white text-violet-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'daily' ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#1c1508] shadow-sm' : 'text-amber-100/65 hover:text-amber-50'}`}
             >
               Daily
             </button>
             <button
               onClick={() => { setActivePeriod('weekly'); setStartDateStr(''); setEndDateStr(''); }}
-              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'weekly' ? 'bg-white text-violet-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'weekly' ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#1c1508] shadow-sm' : 'text-amber-100/65 hover:text-amber-50'}`}
             >
               Weekly
             </button>
             <button
               onClick={() => { setActivePeriod('monthly'); setStartDateStr(''); setEndDateStr(''); }}
-              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'monthly' ? 'bg-white text-violet-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${activePeriod === 'monthly' ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#1c1508] shadow-sm' : 'text-amber-100/65 hover:text-amber-50'}`}
             >
               Monthly
             </button>
           </div>
 
-          <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-1 shadow-sm">
+          <div className="flex items-center gap-2 bg-[#fffdf8] border border-amber-400/40 rounded-full px-3 py-1 shadow-sm">
             <Calendar size={14} className="text-slate-400" />
             <input 
               type="date" 
@@ -633,7 +633,7 @@ const Dashboard: React.FC = () => {
       {/* Footer Badge */}
       <div className="flex justify-center pt-4">
         <div className="bg-gradient-to-r from-violet-600 to-fuchsia-600 p-[1px] rounded-full shadow-lg shadow-violet-600/20">
-          <div className="bg-white/90 backdrop-blur-sm px-6 py-1.5 rounded-full text-[10px] font-bold text-violet-700 uppercase tracking-widest">
+          <div className="bg-[#171310] px-6 py-1.5 rounded-full text-[10px] font-bold text-amber-300 uppercase tracking-widest">
             Powered by Zynta Tech
           </div>
         </div>
@@ -644,7 +644,7 @@ const Dashboard: React.FC = () => {
 
 const MetricCard: React.FC<{ title: string, value: string | number, icon: React.ReactNode, colorClass: string, extra?: string }> = ({ title, value, icon, colorClass, extra }) => (
   <div className={cn(colorClass, "rounded-2xl p-6 shadow-lg relative overflow-hidden group")}>
-    <div className="absolute top-4 right-4 p-3 bg-violet-100 rounded-xl group-hover:scale-110 transition-transform duration-300">
+    <div className="absolute top-4 right-4 p-3 bg-gradient-to-br from-amber-100 to-amber-200 border border-amber-300/70 text-amber-700 rounded-full group-hover:scale-110 transition-transform duration-300 shadow-inner">
       {icon}
     </div>
     <div className="relative z-10">

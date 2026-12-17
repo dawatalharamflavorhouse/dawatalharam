@@ -141,7 +141,7 @@ const Sidebar: React.FC = () => {
     <>
       {/* Mobile Menu Button */}
       <button
-        className="lg:hidden fixed top-4 left-4 z-50 p-2 bg-violet-600 rounded-lg text-white"
+        className="lg:hidden fixed top-4 left-4 z-50 p-2.5 btn-gold rounded-xl"
         onClick={() => setMobileOpen(!mobileOpen)}
       >
         {mobileOpen ? <X size={24} /> : <Menu size={24} />}
@@ -157,7 +157,7 @@ const Sidebar: React.FC = () => {
 
       {/* Sidebar */}
       <aside className={cn(
-        "fixed top-0 left-0 h-full bg-sidebar border-r border-violet-900 z-40 transition-all duration-300 flex flex-col text-amber-50",
+        "fixed top-0 left-0 h-full premium-dark border-r border-amber-500/25 z-40 transition-all duration-300 flex flex-col text-amber-50 shadow-[24px_0_50px_-30px_rgba(0,0,0,.8)]",
         collapsed ? "w-20" : "w-64",
         mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
       )}>
@@ -208,6 +208,7 @@ const Sidebar: React.FC = () => {
 
         {/* Navigation */}
         <div className="flex-1 overflow-y-auto px-4 py-2 space-y-1 scrollbar-none">
+          {!collapsed && <p className="px-3 pt-1 pb-2 text-[10px] font-black uppercase tracking-[0.22em] text-amber-400/70">Main Menu</p>}
           {filteredTopNav.map((item) => (
             <NavLink
               key={item.path}
@@ -216,8 +217,8 @@ const Sidebar: React.FC = () => {
               className={({ isActive }) => cn(
                 "flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all group",
                 isActive
-                  ? "bg-violet-600 text-white shadow-lg shadow-violet-600/20"
-                  : "text-amber-100/70 hover:bg-white/10 hover:text-amber-50"
+                  ? "bg-gradient-to-r from-amber-300 to-amber-500 text-[#1c1508] shadow-lg shadow-amber-500/25 border border-amber-200/60"
+                  : "text-amber-100/65 hover:bg-amber-400/10 hover:text-amber-50 border border-transparent"
               )}
               onClick={() => setMobileOpen(false)}
             >
@@ -225,7 +226,7 @@ const Sidebar: React.FC = () => {
                 "min-w-[20px]",
                 collapsed ? "mx-auto" : ""
               )} />
-              {!collapsed && <span className="text-sm font-bold uppercase tracking-wider">{item.name}</span>}
+              {!collapsed && <span className="text-[13px] font-bold uppercase tracking-[0.08em]">{item.name}</span>}
             </NavLink>
           ))}
 
@@ -233,6 +234,7 @@ const Sidebar: React.FC = () => {
             <div className="h-px bg-white/10 mx-2"></div>
           </div>
 
+          {!collapsed && <p className="px-3 pb-2 text-[10px] font-black uppercase tracking-[0.22em] text-amber-400/70">Accounts</p>}
           {filteredBottomNav.map((item) => (
             <NavLink
               key={item.path}
@@ -241,8 +243,8 @@ const Sidebar: React.FC = () => {
               className={({ isActive }) => cn(
                 "flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all group",
                 isActive
-                  ? "bg-violet-600 text-white shadow-lg shadow-violet-600/20"
-                  : "text-amber-100/70 hover:bg-white/10 hover:text-amber-50"
+                  ? "bg-gradient-to-r from-amber-300 to-amber-500 text-[#1c1508] shadow-lg shadow-amber-500/25 border border-amber-200/60"
+                  : "text-amber-100/65 hover:bg-amber-400/10 hover:text-amber-50 border border-transparent"
               )}
               onClick={() => setMobileOpen(false)}
             >
@@ -250,7 +252,7 @@ const Sidebar: React.FC = () => {
                 "min-w-[20px]",
                 collapsed ? "mx-auto" : ""
               )} />
-              {!collapsed && <span className="text-sm font-bold uppercase tracking-wider">{item.name}</span>}
+              {!collapsed && <span className="text-[13px] font-bold uppercase tracking-[0.08em]">{item.name}</span>}
             </NavLink>
           ))}
 
@@ -265,8 +267,8 @@ const Sidebar: React.FC = () => {
               className={({ isActive }) => cn(
                 "flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all group",
                 isActive
-                  ? "bg-violet-600 text-white shadow-lg shadow-violet-600/20"
-                  : "text-amber-100/70 hover:bg-white/10 hover:text-amber-50"
+                  ? "bg-gradient-to-r from-amber-300 to-amber-500 text-[#1c1508] shadow-lg shadow-amber-500/25 border border-amber-200/60"
+                  : "text-amber-100/65 hover:bg-amber-400/10 hover:text-amber-50 border border-transparent"
               )}
               onClick={() => setMobileOpen(false)}
             >
@@ -274,7 +276,7 @@ const Sidebar: React.FC = () => {
                 "min-w-[20px]",
                 collapsed ? "mx-auto" : ""
               )} />
-              {!collapsed && <span className="text-sm font-bold uppercase tracking-wider">Settings</span>}
+              {!collapsed && <span className="text-[13px] font-bold uppercase tracking-[0.08em]">Settings</span>}
             </NavLink>
           )}
 
@@ -290,7 +292,7 @@ const Sidebar: React.FC = () => {
             ) : (
               <Moon size={20} className="min-w-[20px]" />
             )}
-            {!collapsed && <span className="text-sm font-bold uppercase tracking-wider">{isDarkMode ? 'Light Mode' : 'Dark Mode'}</span>}
+            {!collapsed && <span className="text-[13px] font-bold uppercase tracking-[0.08em]">{isDarkMode ? 'Light Mode' : 'Dark Mode'}</span>}
           </button>
 
           <button
@@ -301,9 +303,15 @@ const Sidebar: React.FC = () => {
             )}
           >
             <LogOut size={20} className="min-w-[20px]" />
-            {!collapsed && <span className="text-sm font-bold uppercase tracking-wider">Logout</span>}
+            {!collapsed && <span className="text-[13px] font-bold uppercase tracking-[0.08em]">Logout</span>}
           </button>
         </div>
+        {!collapsed && (
+          <div className="mx-4 mb-4 mt-2 rounded-2xl border border-amber-500/25 bg-white/[0.04] px-4 py-3">
+            <p className="truncate text-sm font-bold text-amber-50">{currentUser?.email || 'Restaurant User'}</p>
+            <p className="mt-0.5 text-[11px] font-bold uppercase tracking-[0.18em] text-amber-400/80">{userRole || 'User'} · Dawat Al-Haram</p>
+          </div>
+        )}
       </aside>
     </>
   );
