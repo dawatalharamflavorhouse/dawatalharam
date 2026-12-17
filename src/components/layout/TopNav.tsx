@@ -100,10 +100,9 @@ const TopNav: React.FC = () => {
     return () => { active = false; };
   }, [shopId]);
 
-  const [isDarkMode, setIsDarkMode] = useState(() => {
-    return localStorage.getItem('theme') === 'dark' ||
-      (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  });
+  // Default light; dark only when the user saved it on this device.
+  const [isDarkMode, setIsDarkMode] = useState(
+    () => localStorage.getItem('theme') === 'dark');
 
   useEffect(() => {
     if (isDarkMode) {

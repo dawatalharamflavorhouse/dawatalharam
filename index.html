@@ -11,7 +11,7 @@
     // Apply saved theme before paint (no white flash in dark mode).
     try {
       var t = localStorage.getItem('theme');
-      if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+      if (t === 'dark') {
         document.documentElement.classList.add('dark');
       }
     } catch (e) { /* private mode */ }
