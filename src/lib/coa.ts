@@ -74,6 +74,7 @@ export const DEFAULT_COA: CoaAccount[] = [
   sys('exp-gas', 'Gas', 'Expense', 'Utilities'),
   sys('exp-water', 'Water', 'Expense', 'Utilities'),
   sys('exp-salary', 'Salary', 'Expense', 'Payroll Expenses'),
+  sys('exp-staff-food', 'Staff Food', 'Expense', 'Payroll Expenses'),
   sys('exp-utilities', 'Utilities', 'Expense', 'Utilities'),
   sys('exp-maintenance', 'Maintenance', 'Expense', 'Repairs & Maintenance'),
   sys('exp-packaging', 'Packaging', 'Expense', 'Supplies & Materials'),

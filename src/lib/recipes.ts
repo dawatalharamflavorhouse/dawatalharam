@@ -270,6 +270,24 @@ export const serializeRecipe = (recipe: DishRecipe): string =>
     ...(recipe.stockInitialized ? { stockInitialized: true } : {}),
   });
 
+/**
+ * Special Dishes gained Half/Full plates (Talha, 2026-12-19): a recipe
+ * saved when they were single-price ('regular' tab) is the Full plate
+ * recipe. For Half/Full dishes with no Full recipe yet, the old regular
+ * lines read as Full (Half stays empty to fill separately); saving from
+ * the editor then persists them under Full. Piece dishes are untouched.
+ */
+export const normalizeDishRecipe = (
+  recipe: DishRecipe,
+  sizeType: 'kg' | 'portion' | 'piece' | undefined,
+): DishRecipe => {
+  if (sizeType === 'piece' || !sizeType) return recipe;
+  if (recipe.full.length === 0 && recipe.regular.length > 0) {
+    return { ...recipe, full: recipe.regular, regular: [] };
+  }
+  return recipe;
+};
+
 export const recipeHasLines = (recipe: DishRecipe, tab?: RecipeTab): boolean =>
   tab ? recipe[tab].length > 0
     : recipe.half.length > 0 || recipe.full.length > 0 || recipe.regular.length > 0;

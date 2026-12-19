@@ -20,6 +20,7 @@ import {
   type CategoryLine,
 } from './categoryLines';
 import { parseAccrual } from './accrual';
+import { STAFF_FOOD_CATEGORY, parseStaffFood, staffFoodMemo } from './staffFood';
 
 export const BILL_PREFIX = 'bill:v1:';
 
@@ -187,6 +188,16 @@ export const isInventoryPurchaseRow = (expense: { description?: string | null })
  * - Legacy single-category row: one line for the full amount.
  */
 export const expenseCategoryBreakdown = (expense: any): CategoryLine[] => {
+  const staffFood = parseStaffFood(expense?.description);
+  if (staffFood) {
+    // Staff meal: recipe cost to the Staff Food expense account (no cash,
+    // no revenue). Amount on the row is the cost snapshot.
+    return [{
+      category: STAFF_FOOD_CATEGORY,
+      description: staffFoodMemo(staffFood),
+      amount: Number(expense.amount) || 0,
+    }];
+  }
   const accrual = parseAccrual(expense?.description);
   if (accrual) {
     // Period-end accrual: expense in the accrual period; its reversal on the
@@ -218,6 +229,8 @@ export const expenseCategoryBreakdown = (expense: any): CategoryLine[] => {
 
 /** Human memo/description for display (never raw JSON). */
 export const expenseMemo = (expense: any): string => {
+  const staffFood = parseStaffFood(expense?.description);
+  if (staffFood) return staffFoodMemo(staffFood);
   const accrual = parseAccrual(expense?.description);
   if (accrual) return accrual.memo || '';
   const bill = parseBillData(expense?.description);
@@ -231,6 +244,8 @@ export const expenseMemo = (expense: any): string => {
 
 /** Payee/vendor for display. */
 export const expensePayee = (expense: any): string => {
+  // Staff food has no vendor/payee (staff name must not be adopted as one).
+  if (parseStaffFood(expense?.description)) return '';
   const accrual = parseAccrual(expense?.description);
   if (accrual) return accrual.vendor || '';
   const bill = parseBillData(expense?.description);

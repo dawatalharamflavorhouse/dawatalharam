@@ -16,6 +16,7 @@ import { parseInventoryPurchase } from './inventory';
 import { accrualSignedAmount, parseAccrual } from './accrual';
 import { ingredientValue, isIngredient, purchasedStock, purchasedValue, roundMoney } from './recipes';
 import { linkForItem, type CoaAccount, type CoaDocument } from './coa';
+import { parseStaffFood } from './staffFood';
 
 export interface LedgerEntry {
   date: string;
@@ -99,6 +100,22 @@ export const itemLedger = (
           reference: String(sale.id || '').slice(-6).toUpperCase(),
         });
       }
+    }
+  }
+  for (const expense of data.expenses || []) {
+    const staffFood = parseStaffFood(expense.description);
+    if (!staffFood) continue;
+    for (const line of staffFood.consumption) {
+      if (line.ingredientId !== product.id) continue;
+      entries.push({
+        date: dateStr(expense.expenseDate || expense.createdAt),
+        type: 'Staff Food',
+        description: `${staffFood.dishName} (${staffFood.sizeLabel}) — staff meal for ${staffFood.staffName} at WAC`,
+        qtyIn: 0, qtyOut: Number(line.qty) || 0, rate: Number(line.unitCost) || 0,
+        debit: 0, credit: Number(line.totalCost) || 0,
+        name: staffFood.staffName, itemName: product.name,
+        reference: String(expense.id || '').slice(-6).toUpperCase(),
+      });
     }
   }
   const wac = kind === 'ingredient'

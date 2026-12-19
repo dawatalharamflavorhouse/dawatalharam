@@ -26,6 +26,8 @@ import ChartOfAccounts from './pages/ChartOfAccounts';
 import InventoryItems from './pages/InventoryItems';
 import Finance from './pages/Finance';
 import Vendors from './pages/Vendors';
+import StaffFood from './pages/StaffFood';
+import MenuPrices from './pages/MenuPrices';
 
 const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return (
@@ -135,6 +137,18 @@ function App() {
             <Route path="/finance" element={
               <ProtectedRoute requiredRole="admin">
                 <Layout><Finance /></Layout>
+              </ProtectedRoute>
+            } />
+
+            <Route path="/staff-food" element={
+              <ProtectedRoute>
+                <Layout><StaffFood /></Layout>
+              </ProtectedRoute>
+            } />
+
+            <Route path="/menu-prices" element={
+              <ProtectedRoute requiredRole="admin">
+                <Layout><MenuPrices /></Layout>
               </ProtectedRoute>
             } />
 

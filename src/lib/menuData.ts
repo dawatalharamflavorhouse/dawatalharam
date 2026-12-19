@@ -63,10 +63,13 @@ export const MENU_DISHES: MenuDish[] = [
   { name: 'Special Hyderabadi Biryani', category: 'Rice / Pulao', sizeType: 'portion', halfPrice: 280, fullPrice: 440 },
   { name: 'Uzbek Kabuli Pulao', category: 'Rice / Pulao', sizeType: 'portion', halfPrice: 500, fullPrice: 990 },
   { name: 'Special Beef Bannu Pulao', category: 'Rice / Pulao', sizeType: 'portion', halfPrice: 500, fullPrice: 850 },
-  { name: 'Special Shahi Daal', category: 'Special Dishes', sizeType: 'piece', price: 450 },
-  { name: 'Special Chicken Qurma', category: 'Special Dishes', sizeType: 'piece', price: 300 },
-  { name: 'Dawat Al Haram Special Lobia', category: 'Special Dishes', sizeType: 'piece', price: 280 },
-  { name: 'Special Chicken Muggi Pulao', category: 'Special Dishes', sizeType: 'piece', price: 580 },
+  // Special Dishes: Half / Full plates (Talha, 2026-12-19). The old single
+  // price is the Full plate; Half seeds at 60% of Full, editable any time
+  // in Menu Prices.
+  { name: 'Special Shahi Daal', category: 'Special Dishes', sizeType: 'portion', halfPrice: 270, fullPrice: 450 },
+  { name: 'Special Chicken Qurma', category: 'Special Dishes', sizeType: 'portion', halfPrice: 180, fullPrice: 300 },
+  { name: 'Dawat Al Haram Special Lobia', category: 'Special Dishes', sizeType: 'portion', halfPrice: 168, fullPrice: 280 },
+  { name: 'Special Chicken Muggi Pulao', category: 'Special Dishes', sizeType: 'portion', halfPrice: 348, fullPrice: 580 },
   { name: 'Chicken Roll Paratha', category: 'Roll Paratha & Shawarma', sizeType: 'piece', price: 280 },
   { name: 'Cheese Roll Paratha', category: 'Roll Paratha & Shawarma', sizeType: 'piece', price: 350 },
   { name: 'Chicken Shawarma (Sada)', category: 'Roll Paratha & Shawarma', sizeType: 'piece', price: 250 },

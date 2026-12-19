@@ -12,6 +12,7 @@ import { INVENTORY_PURCHASE_CATEGORY, INVENTORY_PURCHASE_PREFIX, parseInventoryP
 import { categoryLinesTotal } from './categoryLines';
 import { isIngredient, roundMoney } from './recipes';
 import { readyMadeProducts, saleCogs } from './accounting';
+import { parseStaffFood } from './staffFood';
 
 export type DrillTarget =
   | { kind: 'account'; accountId: string }
@@ -272,11 +273,12 @@ export const reportDetail = (
           if (line.category !== target.category) continue;
           all.push(raw({
             date: dateStr(expense.expenseDate || expense.createdAt),
-            type: bill ? 'Bill' : 'Expense',
+            type: bill ? 'Bill' : parseStaffFood(expense.description) ? 'Staff Food' : 'Expense',
             description: line.description || expenseMemo(expense) || target.category,
             debit: Math.max(0, Number(line.amount) || 0),
             credit: Math.max(0, -(Number(line.amount) || 0)),
-            name: expensePayee(expense) || expense.vendor || '', reference: ref(expense.id),
+            name: parseStaffFood(expense.description)?.staffName
+              || expensePayee(expense) || expense.vendor || '', reference: ref(expense.id),
           }));
         }
       }

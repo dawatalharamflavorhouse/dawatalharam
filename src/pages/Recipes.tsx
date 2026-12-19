@@ -17,7 +17,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   COMMON_INGREDIENTS, INGREDIENT_CATEGORY, INGREDIENT_UNITS,
   defaultRecipeEntryUnit, dishModeOf, formatRecipeLineQty, ingredientValue,
-  isIngredient, makeRecipeLine, parseRecipe, purchasedStock,
+  isIngredient, makeRecipeLine, normalizeDishRecipe, parseRecipe, purchasedStock,
   purchasedValue, recipeEntryUnits, recipeLineDisplay, recipeTabCost,
   serializeRecipe, switchRecipeLineUnit, weightedAverageCost, roundMoney,
   type DishMode, type DishRecipe, type RecipeEntryUnit, type RecipeLine, type RecipeTab,
@@ -27,6 +27,7 @@ import {
 } from '../lib/inventoryPurchaseService';
 import { inventoryItemDeleteBlockReason } from '../lib/editDelete';
 import { loadCoa, saveCoa } from '../lib/coaStore';
+import { pricedDishesFromProducts } from '../lib/menuPrices';
 import { itemAccountId } from '../lib/coa';
 
 // Recipes section: Half and Full recipes are separate standards; 2kg/3kg
@@ -106,9 +107,11 @@ const Recipes: React.FC = () => {
     return map;
   }, [products]);
 
+  // Central Menu Prices applied (margins use custom selling prices).
+  const menuDishes = useMemo(() => pricedDishesFromProducts(products), [products]);
   const readyMadeDishes = useMemo(
-    () => MENU_DISHES.filter(dish => dishModeOf(dish.category, productByName.get(dish.name)?.brand) === 'purchased'),
-    [productByName],
+    () => menuDishes.filter(dish => dishModeOf(dish.category, productByName.get(dish.name)?.brand) === 'purchased'),
+    [productByName, menuDishes],
   );
   const ingredientInventoryValue = useMemo(
     () => roundMoney(ingredients.reduce((acc: number, i: any) => acc + ingredientValue(i), 0)),
@@ -121,7 +124,7 @@ const Recipes: React.FC = () => {
   );
   const totalInventoryValue = roundMoney(ingredientInventoryValue + readyMadeInventoryValue);
   const dishesWithRecipe = useMemo(
-    () => MENU_DISHES.filter(dish => {
+    () => menuDishes.filter(dish => {
       const product = productByName.get(dish.name);
       if (dishModeOf(dish.category, product?.brand) === 'purchased') {
         return purchasedStock(product).initialized;
@@ -303,7 +306,7 @@ const Recipes: React.FC = () => {
     const stock = purchasedStock(product);
     setEditor({
       dish, productId: product.id,
-      recipe: parseRecipe(product.brand),
+      recipe: normalizeDishRecipe(parseRecipe(product.brand), dish.sizeType),
       tab: dish.sizeType === 'piece' ? 'regular' : 'full',
       mode: dishModeOf(dish.category, product.brand),
       openingQty: stock.initialized ? String(stock.qty) : '',
@@ -527,7 +530,7 @@ const Recipes: React.FC = () => {
 
           {MENU_CATEGORIES.map(category => {
             const term = search.trim().toLowerCase();
-            const dishes = MENU_DISHES.filter(d => d.category === category
+            const dishes = menuDishes.filter(d => d.category === category
               && (!term || d.name.toLowerCase().includes(term) || d.category.toLowerCase().includes(term)));
             if (dishes.length === 0) return null;
             return (
@@ -538,7 +541,7 @@ const Recipes: React.FC = () => {
                 <div className="divide-y divide-slate-100">
                   {dishes.map(dish => {
                     const product = productByName.get(dish.name);
-                    const recipe = parseRecipe(product?.brand);
+                    const recipe = normalizeDishRecipe(parseRecipe(product?.brand), dish.sizeType);
                     const mode = dishModeOf(dish.category, product?.brand);
                     const stock = purchasedStock(product);
                     const halfCost = recipeTabCost(recipe.half, ingredientById);
@@ -737,7 +740,7 @@ const Recipes: React.FC = () => {
               <div>
                 <h2 className="text-2xl font-bold text-slate-900 tracking-tight">{editor.dish.name}</h2>
                 <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">
-                  {editor.dish.category} · standard quantities per {editor.tab === 'regular' ? 'piece/portion' : editor.tab === 'half' ? 'Half' : 'Full (1kg)'}
+                  {editor.dish.category} · standard quantities per {editor.tab === 'regular' ? 'piece/portion' : editor.tab === 'half' ? 'Half' : editor.dish.sizeType === 'kg' ? 'Full (1kg)' : 'Full plate'}
                 </p>
               </div>
               <button type="button" onClick={() => setEditor(null)} className="p-2 hover:bg-slate-50 rounded-xl text-slate-400 shrink-0"><X size={24} /></button>
@@ -796,7 +799,7 @@ const Recipes: React.FC = () => {
                     <button key={t} type="button" onClick={() => setEditor({ ...editor, tab: t })}
                       className={cn('flex-1 px-4 py-2.5 text-xs font-bold uppercase tracking-widest rounded-xl',
                         editor.tab === t ? 'bg-white text-violet-600 shadow-sm' : 'text-slate-400')}>
-                      {t === 'half' ? `Half Recipe · ${formatCurrency(editor.dish.halfPrice || 0)}` : `Full Recipe (1kg) · ${formatCurrency(editor.dish.fullPrice || 0)}`}
+                      {t === 'half' ? `Half Recipe · ${formatCurrency(editor.dish.halfPrice || 0)}` : editor.dish.sizeType === 'kg' ? `Full Recipe (1kg) · ${formatCurrency(editor.dish.fullPrice || 0)}` : `Full Plate Recipe · ${formatCurrency(editor.dish.fullPrice || 0)}`}
                     </button>
                   ))}
                 </div>

@@ -21,6 +21,8 @@ import {
   Receipt,
   Repeat,
   Building2,
+  UtensilsCrossed,
+  Tag,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConnectivity } from '../../hooks/useConnectivity';
@@ -54,6 +56,8 @@ const TABS: NavTab[] = [
     items: [
       { name: 'Sales History', path: '/sales', icon: History, roles: ['admin', 'cashier'] },
       { name: 'Credit / Customers', path: '/customers', icon: Users, roles: ['admin', 'cashier'] },
+      { name: 'Staff Food', path: '/staff-food', icon: UtensilsCrossed, roles: ['admin', 'cashier'] },
+      { name: 'Menu Prices', path: '/menu-prices', icon: Tag, roles: ['admin'] },
     ],
   },
   {

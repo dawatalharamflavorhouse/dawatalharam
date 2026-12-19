@@ -29,6 +29,7 @@ import {
   expenseCategoryBreakdown, expenseCategoryLabel, expenseMemo, expensePayee,
   isBillExpense, parseBillData, serializeBill, toBill, type Bill,
 } from '../lib/bills';
+import { isStaffFoodExpense } from '../lib/staffFood';
 import { parseExpenseTxn } from '../lib/categoryLines';
 import { isInventoryPurchaseExpense, parseInventoryPurchase, purchaseLineSearchText, purchaseSummary } from '../lib/inventory';
 import { billMatchesFilter, expensesSummary, type BillFilter } from '../lib/qboList';
@@ -129,7 +130,7 @@ const Expenses: React.FC = () => {
   const paidExpenses = useMemo(
     // Period-end accrual entries are not paid expenses (no cash movement);
     // they show under Recurring and in Reports/COA Accrued Expenses.
-    () => allRows.filter(e => !isBillExpense(e) && !isAccrualExpense(e)),
+    () => allRows.filter(e => !isBillExpense(e) && !isAccrualExpense(e) && !isStaffFoodExpense(e)),
     [expensesRaw],
   );
   const summary = useMemo(

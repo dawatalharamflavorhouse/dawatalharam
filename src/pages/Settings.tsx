@@ -35,6 +35,7 @@ import toast from 'react-hot-toast';
 import { formatCurrency, cn } from '../lib/utils';
 import LoadingSpinner from '../components/ui/LoadingSpinner';
 import { BackupRestoreTab } from '../components/settings/BackupRestoreTab';
+import { Link } from 'react-router-dom';
 
 const Settings: React.FC = () => {
   const { shopId, currentUser, createCashier, deleteCashier, resetPassword } = useAuth();
@@ -142,6 +143,9 @@ const Settings: React.FC = () => {
           <div>
             <h1 className="text-2xl font-bold text-slate-900 tracking-tight">System Settings</h1>
             <p className="text-slate-500 text-sm">Configure your shop details, branding, and system preferences</p>
+            <Link to="/menu-prices" className="text-sm font-bold text-violet-600 hover:text-violet-800">
+              Menu Prices — manage dish selling prices →
+            </Link>
           </div>
         </div>
         {activeTab !== 'security' && (

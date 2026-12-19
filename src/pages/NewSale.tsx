@@ -32,9 +32,10 @@ import { isValidRefillMl, roundRupees } from '../lib/quantities';
 import { MENU_CATEGORIES, MENU_DISHES, dishSizeOptions, kgPrice, formatKg, type MenuCategory, type MenuDish } from '../lib/menuData';
 import { loadRestaurantMenu } from '../lib/seedData';
 import {
-  computeSaleConsumption, dishModeOf, isIngredient, parseRecipe, purchasedStock, sizeFromLabel,
+  computeSaleConsumption, dishModeOf, isIngredient, normalizeDishRecipe, parseRecipe, purchasedStock, sizeFromLabel,
   type RecipeSizeKind,
 } from '../lib/recipes';
+import { pricedDishesFromProducts } from '../lib/menuPrices';
 
 const MENU_DISH_NAMES = new Set(MENU_DISHES.map(d => d.name));
 import { fetchLiveStock, refreshLocalProducts, refreshLocalBottles, refreshAfterSaleReversal } from '../lib/liveStock';
@@ -171,6 +172,9 @@ const NewSale: React.FC = () => {
     return map;
   }, [products]);
 
+  // Central Menu Prices: custom selling prices applied over the catalogue.
+  const menuDishes = useMemo(() => pricedDishesFromProducts(products), [products]);
+
   const missingDishCount = useMemo(
     () => MENU_DISHES.filter(dish => !productByName.has(dish.name)).length,
     [productByName]
@@ -181,13 +185,13 @@ const NewSale: React.FC = () => {
   const displayDishes = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
     if (term) {
-      return MENU_DISHES.filter(dish =>
+      return menuDishes.filter(dish =>
         dish.name.toLowerCase().includes(term) ||
         dish.category.toLowerCase().includes(term)
       );
     }
-    return MENU_DISHES.filter(dish => dish.category === selectedCategory);
-  }, [searchTerm, selectedCategory]);
+    return menuDishes.filter(dish => dish.category === selectedCategory);
+  }, [searchTerm, selectedCategory, menuDishes]);
 
   const handleLoadMenu = async () => {
     if (!shopId || loadingMenu) return;
@@ -678,7 +682,7 @@ const NewSale: React.FC = () => {
             const kgAmount = item.kgAmount ?? fallback.kgAmount;
             const dishDef = MENU_DISHES.find(d => d.name === dishName);
             const mode = dishModeOf(dishDef?.category || item.category || '', productSnap?.brand);
-            const recipe = parseRecipe(productSnap?.brand);
+            const recipe = normalizeDishRecipe(parseRecipe(productSnap?.brand), dishDef?.sizeType);
             const result = mode === 'purchased' && productSnap
               ? (() => {
                   // Ready-made: stock is pieces on the dish row, COGS = WAC/piece.
@@ -911,6 +915,12 @@ const NewSale: React.FC = () => {
           <p className="text-slate-400 mt-1 text-base">
             {isEditing ? `Modifying Sale #${editSale.id.slice(-6).toUpperCase()}` : 'Select a category, then a flavour, then size and quantity.'}
           </p>
+          {!isEditing && (
+            <button type="button" onClick={() => navigate('/staff-food')}
+              className="mt-3 px-4 py-2.5 rounded-xl border border-amber-400/70 bg-amber-50 text-amber-800 text-sm font-extrabold hover:bg-amber-100 flex items-center gap-2">
+              <UtensilsCrossed size={16} /> Staff Food
+            </button>
+          )}
         </div>
 
         {/* Search Bar */}
