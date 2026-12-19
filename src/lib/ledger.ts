@@ -76,7 +76,8 @@ export const itemLedger = (
       entries.push({
         date: dateStr(expense.expenseDate || expense.createdAt),
         type: bill ? 'Bill' : 'Expense Purchase',
-        description: `${vendor || 'Supplier'} — ${line.qty} ${line.unit} @ Rs ${line.rate} (ref ${String(expense.id).slice(-6).toUpperCase()})`,
+        description: `${vendor || 'Supplier'} — ${line.qty} ${line.unit} @ Rs ${line.rate}`
+          + `${line.description ? ` — ${line.description}` : ''} (ref ${String(expense.id).slice(-6).toUpperCase()})`,
         qtyIn: line.qty, qtyOut: 0, rate: line.rate,
         debit: line.amount, credit: 0,
         name: vendor || 'Supplier', itemName: product.name,

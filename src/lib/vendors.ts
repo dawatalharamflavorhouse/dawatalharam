@@ -8,6 +8,7 @@
 
 import { expenseCategoryLabel, expenseMemo, expensePayee, toBill } from './bills';
 import { parseAccrual } from './accrual';
+import { parseInventoryPurchase, purchaseLineSearchText } from './inventory';
 
 export interface Vendor {
   id: string;
@@ -158,7 +159,8 @@ export const vendorLedger = (
       entries.push({
         date, type: bill.data.recurring ? 'Recurring Bill' : 'Bill',
         reference: bill.data.billNo || ref,
-        summary: `${expenseCategoryLabel(expense)}${bill.data.description ? ` — ${bill.data.description}` : ''}`,
+        summary: `${expenseCategoryLabel(expense)}${bill.data.description ? ` — ${bill.data.description}` : ''}`
+          + `${purchaseLineSearchText(bill.data.purchaseLines).trim() ? ` · ${purchaseLineSearchText(bill.data.purchaseLines).trim()}` : ''}`,
         credit: bill.total, debit: 0, expenseId: expense.id,
       });
       for (const p of bill.data.payments) {
@@ -178,7 +180,8 @@ export const vendorLedger = (
     } else {
       entries.push({
         date, type: 'Expense', reference: ref,
-        summary: `${expenseCategoryLabel(expense)}${expenseMemo(expense) ? ` — ${expenseMemo(expense)}` : ''} (paid)`,
+        summary: `${expenseCategoryLabel(expense)}${expenseMemo(expense) ? ` — ${expenseMemo(expense)}` : ''}`
+          + `${purchaseLineSearchText(parseInventoryPurchase(expense.description)?.lines).trim() ? ` · ${purchaseLineSearchText(parseInventoryPurchase(expense.description)?.lines).trim()}` : ''} (paid)`,
         credit: 0, debit: 0, expenseId: expense.id,
       });
     }

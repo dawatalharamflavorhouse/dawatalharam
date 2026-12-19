@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  accrualDateFor, collectExistingKeys, nextOccurrenceDate, occurrenceDates,
-  planGeneration, type RecurringTemplate,
+  accrualDateFor, cleanTemplate, collectExistingKeys, nextOccurrenceDate,
+  occurrenceDates, planGeneration, serializeTemplates, parseTemplates,
+  type RecurringTemplate,
 } from '../recurring';
 import { serializeBill, expenseCategoryBreakdown } from '../bills';
 import { serializeAccrual } from '../accrual';
@@ -167,4 +168,20 @@ test('item-line recurring bill capitalises: no P&L expense, payable tracked', ()
   assert.equal(profitAndLoss(d, new Date('2026-12-01T00:00:00'),
     new Date('2026-12-31T23:59:59')).totalExpenses, 0);
   assert.equal(balanceSheet(d, new Date('2026-12-31T23:59:59')).accountsPayable, 35000);
+});
+
+test('recurring item line description survives template save/load; old template loads blank', () => {
+  const withDesc = tpl({
+    itemLines: [{
+      productId: 'chicken', name: 'Chicken', description: 'Weekly fresh stock',
+      unit: 'kg', qty: 50, rate: 700,
+    }],
+  });
+  const loaded = parseTemplates(serializeTemplates([withDesc]));
+  assert.equal(loaded[0].itemLines[0].description, 'Weekly fresh stock');
+  const old = cleanTemplate({
+    ...withDesc,
+    itemLines: [{ productId: 'chicken', name: 'Chicken', unit: 'kg', qty: 50, rate: 700 }],
+  });
+  assert.equal(old?.itemLines[0].description, undefined);
 });

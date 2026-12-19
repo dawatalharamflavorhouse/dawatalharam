@@ -2,10 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeSaleConsumption,
+  defaultRecipeEntryUnit,
+  formatRecipeLineQty,
+  makeRecipeLine,
   parseRecipe,
+  recipeEntryUnits,
+  recipeLineDisplay,
+  recipeTabCost,
   scaledRecipeQuantities,
   serializeRecipe,
   sizeFromLabel,
+  switchRecipeLineUnit,
   weightedAverageCost,
   type DishRecipe,
   type IngredientLike,
@@ -112,4 +119,72 @@ test('size label fallback parsing for old carts', () => {
   assert.deepEqual(sizeFromLabel('2kg'), { sizeKind: 'kg', kgAmount: 2 });
   assert.deepEqual(sizeFromLabel('1.5kg'), { sizeKind: 'kg', kgAmount: 1.5 });
   assert.deepEqual(sizeFromLabel('Regular'), { sizeKind: 'regular' });
+});
+
+// Recipes in grams (Talha, 2026-12-19): entry unit g/ml by default, stored
+// base qty unchanged so WAC costing and stock deduction do not move.
+test('grams entry: 250g chicken @ Rs.700/kg = 0.25kg base, cost Rs.175', () => {
+  const line = makeRecipeLine('chicken', 250, 'g', 'kg');
+  assert.deepEqual(line, { ingredientId: 'chicken', qty: 0.25, entryQty: 250, entryUnit: 'g' });
+  const ings = new Map<string, IngredientLike>([
+    ['chicken', { id: 'chicken', name: 'Chicken', category: 'Ingredient', unit: 'kg', stockQuantity: 10, costPrice: 700 }],
+  ]);
+  assert.equal(recipeTabCost([line], ings).cost, 175);
+  const sale = computeSaleConsumption(
+    { half: [], full: [line], regular: [] }, ings, 'full', undefined, 1);
+  assert.equal(sale.consumption[0].qty, 0.25); // deducts 0.25kg stock
+  assert.equal(sale.totalCost, 175);
+  assert.equal(formatRecipeLineQty(line, 'kg'), '250 g');
+});
+
+test('unit switch round-trips display, base qty untouched', () => {
+  const grams = makeRecipeLine('chicken', 250, 'g', 'kg');
+  const kg = switchRecipeLineUnit(grams, 'kg', 'kg');
+  assert.deepEqual(recipeLineDisplay(kg, 'kg'), { qty: 0.25, unit: 'kg' });
+  assert.equal(kg.qty, 0.25);
+  const back = switchRecipeLineUnit(kg, 'g', 'kg');
+  assert.deepEqual(recipeLineDisplay(back, 'kg'), { qty: 250, unit: 'g' });
+  assert.equal(back.qty, grams.qty);
+  // ml/litre and gram-base ingredients convert the other way too
+  assert.equal(makeRecipeLine('oil', 100, 'ml', 'litre').qty, 0.1);
+  assert.equal(makeRecipeLine('spice', 0.05, 'kg', 'gram').qty, 50);
+  assert.deepEqual(recipeEntryUnits('kg'), ['g', 'kg']);
+  assert.deepEqual(recipeEntryUnits('litre'), ['ml', 'litre']);
+  assert.deepEqual(recipeEntryUnits('piece'), ['piece']);
+  assert.equal(defaultRecipeEntryUnit('kg'), 'g');
+  assert.equal(defaultRecipeEntryUnit('litre'), 'ml');
+});
+
+test('old recipe without entry unit loads and displays in grams', () => {
+  const old = parseRecipe('recipe:v1:' + JSON.stringify({
+    half: [{ ingredientId: 'chicken', qty: 0.125 }],
+    full: [{ ingredientId: 'chicken', qty: 0.25 }, { ingredientId: 'oil', qty: 0.1 }],
+    regular: [],
+  }));
+  assert.deepEqual(recipeLineDisplay(old.full[0], 'kg'), { qty: 250, unit: 'g' });
+  assert.deepEqual(recipeLineDisplay(old.full[1], 'litre'), { qty: 100, unit: 'ml' });
+  assert.equal(formatRecipeLineQty(old.half[0], 'kg'), '125 g');
+  // entered qty/unit survive a save/load round-trip
+  const withGrams: DishRecipe = {
+    half: [makeRecipeLine('chicken', 125, 'g', 'kg')],
+    full: [makeRecipeLine('chicken', 250, 'g', 'kg')],
+    regular: [],
+  };
+  assert.deepEqual(parseRecipe(serializeRecipe(withGrams)), withGrams);
+});
+
+test('Half 125g and Full 250g stay separate; 2kg sale deducts 500g', () => {
+  const gramsRecipe: DishRecipe = {
+    half: [makeRecipeLine('chicken', 125, 'g', 'kg')],
+    full: [makeRecipeLine('chicken', 250, 'g', 'kg')],
+    regular: [],
+  };
+  assert.equal(scaledRecipeQuantities(gramsRecipe, 'half').quantities.get('chicken'), 0.125);
+  assert.equal(scaledRecipeQuantities(gramsRecipe, 'full').quantities.get('chicken'), 0.25);
+  const ings = new Map<string, IngredientLike>([
+    ['chicken', { id: 'chicken', name: 'Chicken', category: 'Ingredient', unit: 'kg', stockQuantity: 10, costPrice: 700 }],
+  ]);
+  const twoKg = computeSaleConsumption(gramsRecipe, ings, 'kg', 2, 1);
+  assert.equal(twoKg.consumption[0].qty, 0.5); // 500g
+  assert.equal(twoKg.totalCost, 350);
 });

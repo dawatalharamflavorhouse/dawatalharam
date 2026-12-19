@@ -19,10 +19,19 @@ export const RECIPE_BRAND_PREFIX = 'recipe:v1:';
 export type RecipeSizeKind = 'half' | 'full' | 'kg' | 'regular';
 export type RecipeTab = 'half' | 'full' | 'regular';
 
+/** Unit a recipe quantity was entered in (Talha: recipes are in grams). */
+export type RecipeEntryUnit = 'g' | 'kg' | 'ml' | 'litre' | 'piece';
+
 export interface RecipeLine {
   ingredientId: string;
-  /** Standard quantity, in the ingredient's own unit (kg, litre, gram...). */
+  /** Standard quantity in the ingredient's BASE unit (its stock unit,
+   *  e.g. kg). COGS and stock deduction always use this, unchanged. */
   qty: number;
+  /** Quantity as entered in the recipe editor, e.g. 250 with entryUnit 'g'
+   *  for a kg-base ingredient (qty = 0.25). Display/edit prefill only.
+   *  Absent on recipes saved before the grams option existed. */
+  entryQty?: number;
+  entryUnit?: RecipeEntryUnit;
 }
 
 export type DishMode = 'cooked' | 'purchased';
@@ -99,13 +108,136 @@ export const purchasedValue = (
   return roundMoney(s.qty * s.wac);
 };
 
+// ---------------------------------------------------------------------------
+// Recipe entry units (grams). Ingredients are stocked/purchased in a base
+// unit (kg, litre, gram, ml, piece) and WAC is per base unit, but recipes
+// are written in grams/ml. The editor therefore offers g/kg for weight
+// ingredients and ml/litre for volume, defaulting to g/ml, and converts to
+// the base qty stored on the line. Piece (and any other) units stay as-is.
+
+type UnitFamily = 'weight' | 'volume' | 'other';
+
+const normalizeUnit = (unit: string | null | undefined): string =>
+  (unit || '').trim().toLowerCase();
+
+const unitFamily = (baseUnit: string | null | undefined): UnitFamily => {
+  const u = normalizeUnit(baseUnit);
+  if (['kg', 'g', 'gram', 'grams'].includes(u)) return 'weight';
+  if (['litre', 'liter', 'l', 'ml'].includes(u)) return 'volume';
+  return 'other';
+};
+
+/** Entry units offered for an ingredient stocked in `baseUnit`. */
+export const recipeEntryUnits = (baseUnit: string | null | undefined): RecipeEntryUnit[] => {
+  const family = unitFamily(baseUnit);
+  if (family === 'weight') return ['g', 'kg'];
+  if (family === 'volume') return ['ml', 'litre'];
+  return ['piece'];
+};
+
+/** Default editor unit: grams for weight, ml for volume (Talha's recipes). */
+export const defaultRecipeEntryUnit = (baseUnit: string | null | undefined): RecipeEntryUnit =>
+  recipeEntryUnits(baseUnit)[0];
+
+/** How many base units one entry unit is: 1g = 0.001kg, 1kg = 1000g, etc. */
+const entryToBaseFactor = (entryUnit: RecipeEntryUnit, baseUnit: string | null | undefined): number => {
+  const base = normalizeUnit(baseUnit);
+  if (entryUnit === 'g' && base === 'kg') return 0.001;
+  if (entryUnit === 'kg' && ['g', 'gram', 'grams'].includes(base)) return 1000;
+  if (entryUnit === 'ml' && ['litre', 'liter', 'l'].includes(base)) return 0.001;
+  if (entryUnit === 'litre' && base === 'ml') return 1000;
+  return 1;
+};
+
+/** Entered qty (e.g. 250g) -> stored base qty (0.25kg). */
+export const recipeBaseQty = (
+  entryQty: number,
+  entryUnit: RecipeEntryUnit,
+  baseUnit: string | null | undefined,
+): number => round6((Number(entryQty) || 0) * entryToBaseFactor(entryUnit, baseUnit));
+
+/** Stored base qty (0.25kg) -> qty shown in an entry unit (250g). */
+export const recipeEntryQty = (
+  baseQty: number,
+  entryUnit: RecipeEntryUnit,
+  baseUnit: string | null | undefined,
+): number => round6((Number(baseQty) || 0) / entryToBaseFactor(entryUnit, baseUnit));
+
+/** Build a line from editor entry, keeping base qty + entered qty/unit. */
+export const makeRecipeLine = (
+  ingredientId: string,
+  entryQty: number,
+  entryUnit: RecipeEntryUnit,
+  baseUnit: string | null | undefined,
+): RecipeLine => ({
+  ingredientId,
+  qty: recipeBaseQty(entryQty, entryUnit, baseUnit),
+  entryQty: round6(Number(entryQty) || 0),
+  entryUnit,
+});
+
+/**
+ * Qty + unit to show for a line: the entered values when saved, otherwise
+ * the base qty converted into the default entry unit, so an old recipe
+ * saved as 0.25kg opens showing 250g.
+ */
+export const recipeLineDisplay = (
+  line: RecipeLine,
+  baseUnit: string | null | undefined,
+): { qty: number; unit: RecipeEntryUnit } => {
+  const units = recipeEntryUnits(baseUnit);
+  if (line.entryUnit && units.includes(line.entryUnit)
+    && Number.isFinite(Number(line.entryQty)) && Number(line.entryQty) > 0) {
+    return { qty: round6(Number(line.entryQty)), unit: line.entryUnit };
+  }
+  const unit = defaultRecipeEntryUnit(baseUnit);
+  return { qty: recipeEntryQty(line.qty, unit, baseUnit), unit };
+};
+
+/**
+ * Switch a line's entry unit (250g -> 0.25kg). The stored base qty is
+ * untouched, so cost and deduction cannot drift on a unit switch.
+ */
+export const switchRecipeLineUnit = (
+  line: RecipeLine,
+  newUnit: RecipeEntryUnit,
+  baseUnit: string | null | undefined,
+): RecipeLine => ({
+  ...line,
+  entryQty: recipeEntryQty(line.qty, newUnit, baseUnit),
+  entryUnit: newUnit,
+});
+
+const fmtRecipeQty = (n: number): string => {
+  const v = round6(Number(n) || 0);
+  return Number.isInteger(v) ? String(v) : String(Math.round(v * 1000) / 1000);
+};
+
+/** "250 g" / "100 ml" / "2 piece" for recipe list/detail display. */
+export const formatRecipeLineQty = (
+  line: RecipeLine,
+  baseUnit: string | null | undefined,
+): string => {
+  const d = recipeLineDisplay(line, baseUnit);
+  return `${fmtRecipeQty(d.qty)} ${d.unit}`;
+};
+
+const ENTRY_UNITS: RecipeEntryUnit[] = ['g', 'kg', 'ml', 'litre', 'piece'];
+
 const cleanLines = (value: unknown): RecipeLine[] => {
   if (!Array.isArray(value)) return [];
   const out: RecipeLine[] = [];
   for (const row of value) {
     const ingredientId = typeof row?.ingredientId === 'string' ? row.ingredientId : '';
     const qty = Number(row?.qty);
-    if (ingredientId && Number.isFinite(qty) && qty > 0) out.push({ ingredientId, qty });
+    if (!ingredientId || !Number.isFinite(qty) || qty <= 0) continue;
+    const entryQty = Number(row?.entryQty);
+    const entryUnit = ENTRY_UNITS.includes(row?.entryUnit) ? row.entryUnit as RecipeEntryUnit : undefined;
+    out.push({
+      ingredientId,
+      qty,
+      ...(entryUnit && Number.isFinite(entryQty) && entryQty > 0 ? { entryQty, entryUnit } : {}),
+    });
   }
   return out;
 };

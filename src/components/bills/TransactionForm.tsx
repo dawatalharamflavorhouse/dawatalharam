@@ -42,7 +42,7 @@ const todayStr = () => new Date().toISOString().slice(0, 10);
 const PAYMENT_METHODS = ['Cash', 'Bank transfer', 'Card', 'Cheque'];
 
 interface CategoryDraft { category: string; description: string; amount: string }
-interface ItemDraft { productId: string; qty: string; rate: string }
+interface ItemDraft { productId: string; description: string; qty: string; rate: string }
 
 export interface TransactionFormProps {
   kind: 'expense' | 'bill';
@@ -76,7 +76,10 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
   };
   const initialItemLines = (): ItemDraft[] => {
     const lines = billData?.purchaseLines || purchaseData?.lines || [];
-    return lines.map(l => ({ productId: l.productId, qty: String(l.qty), rate: String(l.rate) }));
+    return lines.map(l => ({
+      productId: l.productId, description: l.description || '',
+      qty: String(l.qty), rate: String(l.rate),
+    }));
   };
 
   const [payee, setPayee] = useState(billData?.vendor || purchaseData?.vendor || txnData?.payee || '');
@@ -180,7 +183,10 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
       }));
     const cleanItems: PurchaseInputLine[] = itemLines
       .filter(l => l.productId && (parseFloat(l.qty) || 0) > 0)
-      .map(l => ({ productId: l.productId, qty: parseFloat(l.qty) || 0, rate: parseFloat(l.rate) || 0 }));
+      .map(l => ({
+        productId: l.productId, description: l.description.trim(),
+        qty: parseFloat(l.qty) || 0, rate: parseFloat(l.rate) || 0,
+      }));
     if (itemLines.some(l => (parseFloat(l.qty) || 0) > 0 && !l.productId)) {
       toast.error('Select an inventory item (or create a new one) for every item line with quantity.');
       return;
@@ -576,7 +582,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                 : 'Buying chicken, rice, naan or other stock? Add the item, quantity and rate — stock and weighted average cost update on save.'}
             </p>
             <button type="button"
-              onClick={() => setItemLines([{ productId: itemOptions[0]?.id || '', qty: '', rate: '' }])}
+              onClick={() => setItemLines([{ productId: itemOptions[0]?.id || '', description: '', qty: '', rate: '' }])}
               className="flex items-center gap-2 px-5 py-3 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl text-sm">
               <Plus size={18} /> Add item
             </button>
@@ -584,10 +590,10 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] text-left">
+              <table className="w-full min-w-[880px] text-left">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-100">
-                    {['#', 'Item', 'Qty', 'Rate', 'Amount', ''].map(h => (
+                    {['#', 'Item', 'Description', 'Qty', 'Rate', 'Amount', ''].map(h => (
                       <th key={h} className="px-4 py-3 text-[10px] font-bold text-slate-400 uppercase tracking-widest">{h}</th>
                     ))}
                   </tr>
@@ -634,6 +640,10 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                               </p>
                             )}
                           </td>
+                          <td className="px-4 py-2.5 min-w-[200px]">
+                            <input className={inputCls} value={line.description} placeholder="Description"
+                              onChange={e => setItemLines(prev => prev.map((l, i) => i === idx ? { ...l, description: e.target.value } : l))} />
+                          </td>
                           <td className="px-4 py-2.5 w-32">
                             <input className={cn(inputCls, 'text-right')} type="number" min="0" step="0.001"
                               value={line.qty} placeholder="Qty"
@@ -656,7 +666,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                         </tr>
                         {newItemFor === idx && (
                           <tr className="bg-teal-50/70">
-                            <td colSpan={6} className="px-4 py-4">
+                            <td colSpan={7} className="px-4 py-4">
                               <p className="font-bold text-slate-900 text-sm mb-1">New inventory item</p>
                               <p className="text-xs text-slate-500 mb-3">
                                 Created with its own ledger account (Inventory - name) and COGS account, then purchased in this same {kind}.
@@ -708,7 +718,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
             </div>
             <div className="px-5 py-3 border-t border-slate-100">
               <button type="button"
-                onClick={() => setItemLines(prev => [...prev, { productId: itemOptions[0]?.id || '', qty: '', rate: '' }])}
+                onClick={() => setItemLines(prev => [...prev, { productId: itemOptions[0]?.id || '', description: '', qty: '', rate: '' }])}
                 className="flex items-center gap-1.5 text-sm font-bold text-teal-700 hover:text-teal-800">
                 <Plus size={16} /> Add item
               </button>

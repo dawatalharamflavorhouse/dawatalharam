@@ -24,9 +24,33 @@ const MENU_CATEGORY = new Map(MENU_DISHES.map(d => [d.name, d.category]));
 
 export interface PurchaseInputLine {
   productId: string;
+  /** Optional Item details description column text. */
+  description?: string;
   qty: number;
   rate: number;
 }
+
+/** Merge duplicate items into one line (weighted rate); distinct line
+ *  descriptions are kept, joined with '; '. */
+const mergeInputLines = (
+  input: PurchaseInputLine[],
+): Map<string, { qty: number; amount: number; description: string }> => {
+  const merged = new Map<string, { qty: number; amount: number; descriptions: string[] }>();
+  for (const line of input) {
+    if (!line.productId || !(line.qty > 0) || line.rate < 0) {
+      throw new Error('Every purchase line needs an item, quantity above 0 and a rate.');
+    }
+    const cur = merged.get(line.productId) || { qty: 0, amount: 0, descriptions: [] };
+    cur.qty += line.qty;
+    cur.amount += line.qty * line.rate;
+    const desc = String(line.description || '').trim();
+    if (desc && !cur.descriptions.includes(desc)) cur.descriptions.push(desc);
+    merged.set(line.productId, cur);
+  }
+  return new Map([...merged].map(([id, agg]) => [id, {
+    qty: agg.qty, amount: agg.amount, description: agg.descriptions.join('; '),
+  }]));
+};
 
 export type PurchasePayment =
   | { kind: 'paid'; accountId: string }
@@ -89,17 +113,7 @@ export const recordInventoryPurchase = async (params: {
   recurring?: { templateId: string; templateName: string; occurrenceDate: string; key: string };
 }): Promise<RecordedPurchase> => {
   const { shopId, actor } = params;
-  // Merge duplicate items into one line (weighted rate).
-  const merged = new Map<string, { qty: number; amount: number }>();
-  for (const line of params.lines) {
-    if (!line.productId || !(line.qty > 0) || line.rate < 0) {
-      throw new Error('Every purchase line needs an item, quantity above 0 and a rate.');
-    }
-    const cur = merged.get(line.productId) || { qty: 0, amount: 0 };
-    cur.qty += line.qty;
-    cur.amount += line.qty * line.rate;
-    merged.set(line.productId, cur);
-  }
+  const merged = mergeInputLines(params.lines);
   if (merged.size === 0) throw new Error('Add at least one inventory item to the purchase.');
 
   const products = await readProducts([...merged.keys()]);
@@ -113,6 +127,7 @@ export const recordInventoryPurchase = async (params: {
     lines.push({
       productId,
       name: product.name,
+      ...(agg.description ? { description: agg.description } : {}),
       itemKind: base.readyMade ? 'readyMade' : 'ingredient',
       unit: product.unit || (base.readyMade ? 'piece' : 'kg'),
       qty: agg.qty,
@@ -410,16 +425,7 @@ export const adjustInventoryBill = async (params: {
   const paid = billData.payments.reduce((a, p) => a + (Number(p.amount) || 0), 0);
 
   // Merge + validate new lines first, before touching stock.
-  const merged = new Map<string, { qty: number; amount: number }>();
-  for (const line of params.lines) {
-    if (!line.productId || !(line.qty > 0) || line.rate < 0) {
-      throw new Error('Every purchase line needs an item, quantity above 0 and a rate.');
-    }
-    const cur = merged.get(line.productId) || { qty: 0, amount: 0 };
-    cur.qty += line.qty;
-    cur.amount += line.qty * line.rate;
-    merged.set(line.productId, cur);
-  }
+  const merged = mergeInputLines(params.lines);
   const categoryLines = cleanCategoryLines(params.categoryLines);
   if (merged.size === 0 && categoryLines.length === 0) {
     throw new Error('Add at least one category or inventory item line.');
@@ -486,6 +492,7 @@ export const adjustInventoryBill = async (params: {
       const applied = applyPurchase(base.qty, base.wac, agg.qty, rate);
       newLines.push({
         productId, name: product.name,
+        ...(agg.description ? { description: agg.description } : {}),
         itemKind: base.readyMade ? 'readyMade' : 'ingredient',
         unit: product.unit || (base.readyMade ? 'piece' : 'kg'),
         qty: agg.qty, rate: Math.round(rate * 100) / 100, amount: applied.amount,
@@ -544,9 +551,15 @@ export const adjustInventoryBill = async (params: {
     return { total: newTotal };
   }
 
-  // Item lines unchanged: metadata / category-lines edit (total may move).
+  // Item lines unchanged (qty/rate): metadata / category-lines edit (total
+  // may move). Line descriptions can still change without touching stock.
   const updatedData = {
     ...billData, vendor, description,
+    purchaseLines: oldLines.map(l => {
+      const desc = merged.get(l.productId)?.description || '';
+      const { description: _old, ...rest } = l;
+      return desc ? { ...rest, description: desc } : rest;
+    }),
     dueDate: params.dueDate || billData.dueDate,
     ...(categoryLines.length ? { categoryLines } : { categoryLines: undefined }),
     billNo: params.billNo ?? billData.billNo,

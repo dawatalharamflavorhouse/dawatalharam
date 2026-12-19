@@ -26,6 +26,8 @@ export type RecurringEnd = 'never' | 'date' | 'occurrences';
 export interface RecurringItemLine {
   productId: string;
   name: string;
+  /** Optional Item details description, carried onto generated bills. */
+  description?: string;
   unit: string;
   qty: number;
   rate: number;
@@ -69,6 +71,8 @@ export const cleanTemplate = (row: any): RecurringTemplate | null => {
   const itemLines: RecurringItemLine[] = (Array.isArray(row.itemLines) ? row.itemLines : [])
     .map((l: any) => ({
       productId: String(l?.productId || ''), name: String(l?.name || ''),
+      ...(String(l?.description || '').trim()
+        ? { description: String(l.description).trim() } : {}),
       unit: String(l?.unit || 'kg'),
       qty: Number(l?.qty) || 0, rate: Number(l?.rate) || 0,
     }))

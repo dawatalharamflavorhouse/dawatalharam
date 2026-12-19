@@ -30,7 +30,7 @@ import {
   isBillExpense, parseBillData, serializeBill, toBill, type Bill,
 } from '../lib/bills';
 import { parseExpenseTxn } from '../lib/categoryLines';
-import { isInventoryPurchaseExpense, parseInventoryPurchase, purchaseSummary } from '../lib/inventory';
+import { isInventoryPurchaseExpense, parseInventoryPurchase, purchaseLineSearchText, purchaseSummary } from '../lib/inventory';
 import { billMatchesFilter, expensesSummary, type BillFilter } from '../lib/qboList';
 import { reverseInventoryPurchase } from '../lib/inventoryPurchaseService';
 import {
@@ -201,7 +201,7 @@ const Expenses: React.FC = () => {
         if (!inRange(date)) continue;
         const expense = allRows.find(e => e.id === bill.id);
         const category = expense ? expenseCategoryLabel(expense) : bill.category;
-        if (!matchesSearch(`${bill.data.vendor} ${category} ${bill.data.description} ${bill.data.billNo || ''}`)) continue;
+        if (!matchesSearch(`${bill.data.vendor} ${category} ${bill.data.description} ${bill.data.billNo || ''} ${purchaseLineSearchText(bill.data.purchaseLines)}`)) continue;
         list.push({
           key: bill.id, date, type: 'Bill', payee: bill.data.vendor,
           category, status: bill.status, amount: bill.total,
@@ -217,7 +217,7 @@ const Expenses: React.FC = () => {
       if (!inRange(date)) continue;
       const payee = expensePayee(expense);
       const category = expenseCategoryLabel(expense);
-      if (!matchesSearch(`${payee} ${category} ${expenseMemo(expense)}`)) continue;
+      if (!matchesSearch(`${payee} ${category} ${expenseMemo(expense)} ${purchaseLineSearchText(parseInventoryPurchase(expense.description)?.lines)}`)) continue;
       list.push({
         key: expense.id, date, type: 'Expense', payee: payee || '—',
         category, status: 'Paid', amount: Number(expense.amount) || 0,
@@ -612,7 +612,7 @@ const Expenses: React.FC = () => {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[560px] text-left">
                 <thead><tr className="bg-slate-50 border-b border-slate-100">
-                  {['#', 'Item', 'Qty', 'Rate', 'Amount'].map(h => (
+                  {['#', 'Item', 'Description', 'Qty', 'Rate', 'Amount'].map(h => (
                     <th key={h} className="px-4 py-3 text-[10px] font-bold text-slate-400 uppercase tracking-widest">{h}</th>
                   ))}
                 </tr></thead>
@@ -621,6 +621,7 @@ const Expenses: React.FC = () => {
                     <tr key={i}>
                       <td className="px-4 py-3 text-slate-400 font-bold">{i + 1}</td>
                       <td className="px-4 py-3 font-semibold text-slate-900">{l.name}</td>
+                      <td className="px-4 py-3 text-slate-600">{l.description || '—'}</td>
                       <td className="px-4 py-3 text-right text-slate-700">{l.qty} {l.unit}</td>
                       <td className="px-4 py-3 text-right text-slate-700">{formatCurrency(l.rate)}</td>
                       <td className="px-4 py-3 text-right font-bold text-slate-900">{formatCurrency(l.amount)}</td>
@@ -914,7 +915,7 @@ const Expenses: React.FC = () => {
         <div className="relative flex-1">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
           <input value={search} onChange={e => setSearch(e.target.value)}
-            placeholder="Search payee, category, memo, bill no..."
+            placeholder="Search payee, category, memo, bill no, item..."
             className="w-full pl-12 pr-4 py-2.5 bg-white border border-slate-300 rounded-lg text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-violet-500/30" />
         </div>
         <select value={datePreset} onChange={e => setDatePreset(e.target.value)} className={inputCls}>

@@ -16,10 +16,11 @@ import { loadRestaurantMenu } from '../lib/seedData';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   COMMON_INGREDIENTS, INGREDIENT_CATEGORY, INGREDIENT_UNITS,
-  dishModeOf, ingredientValue, isIngredient, parseRecipe, purchasedStock,
-  purchasedValue, recipeTabCost,
-  serializeRecipe, weightedAverageCost, roundMoney,
-  type DishMode, type DishRecipe, type RecipeLine, type RecipeTab,
+  defaultRecipeEntryUnit, dishModeOf, formatRecipeLineQty, ingredientValue,
+  isIngredient, makeRecipeLine, parseRecipe, purchasedStock,
+  purchasedValue, recipeEntryUnits, recipeLineDisplay, recipeTabCost,
+  serializeRecipe, switchRecipeLineUnit, weightedAverageCost, roundMoney,
+  type DishMode, type DishRecipe, type RecipeEntryUnit, type RecipeLine, type RecipeTab,
 } from '../lib/recipes';
 import {
   recordInventoryPurchase, setDishMode, setOpeningStock,
@@ -40,6 +41,24 @@ const fmtQty = (n: number): string => {
 
 const marginPct = (price: number, cost: number): string =>
   price > 0 ? `${(((price - cost) / price) * 100).toFixed(1)}%` : '-';
+
+/** Qty input that keeps raw text while typing decimals (0.25 kg). */
+const RecipeQtyInput: React.FC<{
+  value: number;
+  className: string;
+  onChange: (qty: number) => void;
+}> = ({ value, className, onChange }) => {
+  const [text, setText] = useState(value ? String(value) : '');
+  React.useEffect(() => {
+    if ((parseFloat(text) || 0) !== value) setText(value ? String(value) : '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  return (
+    <input className={className} type="number" min="0" step="any"
+      value={text} placeholder="Qty" aria-label="Recipe quantity"
+      onChange={e => { setText(e.target.value); onChange(parseFloat(e.target.value) || 0); }} />
+  );
+};
 
 interface EditorState {
   dish: MenuDish;
@@ -525,6 +544,19 @@ const Recipes: React.FC = () => {
                     const halfCost = recipeTabCost(recipe.half, ingredientById);
                     const fullCost = recipeTabCost(recipe.full, ingredientById);
                     const regularCost = recipeTabCost(recipe.regular, ingredientById);
+                    const lineSummary = (lines: RecipeLine[]) => lines
+                      .map(l => {
+                        const ing: any = ingredientById.get(l.ingredientId);
+                        return ing ? `${ing.name} ${formatRecipeLineQty(l, ing.unit)}` : null;
+                      })
+                      .filter(Boolean)
+                      .join(' · ');
+                    const recipeSummary = mode === 'purchased' ? ''
+                      : dish.sizeType === 'piece'
+                        ? lineSummary(recipe.regular)
+                        : [recipe.half.length > 0 ? `Half: ${lineSummary(recipe.half)}` : '',
+                           recipe.full.length > 0 ? `Full: ${lineSummary(recipe.full)}` : '']
+                          .filter(Boolean).join('  |  ');
                     const chip = (label: string, set: boolean) => (
                       <span className={cn('px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider',
                         set ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-600')}>
@@ -549,6 +581,7 @@ const Recipes: React.FC = () => {
                                 : <>{chip('Half', recipe.half.length > 0)}{chip('Full', recipe.full.length > 0)}</>}
                             {!product && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-700">Menu not loaded</span>}
                           </div>
+                          {recipeSummary && <p className="text-xs text-slate-500 mt-1.5">{recipeSummary}</p>}
                         </div>
                         <div className="text-sm text-slate-600 md:text-right shrink-0">
                           {mode === 'purchased' ? (
@@ -769,24 +802,40 @@ const Recipes: React.FC = () => {
                 </div>
               )}
               <p className="text-sm text-slate-500">
-                Enter each ingredient's standard quantity in its own unit (e.g. Chicken 1 kg, Cooking Oil 0.1 litre for 100ml).
+                Enter each ingredient's standard quantity in grams / ml (e.g. Chicken 250 g, Cooking Oil 100 ml),
+                or switch the unit to kg / litre. Cost and stock deduction convert automatically.
                 {editor.dish.sizeType === 'kg' && ' 2kg/3kg multiply the Full recipe; 1.5kg = Full + Half.'}
               </p>
 
               <div className="space-y-2">
                 {editorLines.map((line, idx) => {
                   const ingredient: any = ingredientById.get(line.ingredientId);
+                  const display = recipeLineDisplay(line, ingredient?.unit);
+                  const entryUnits = recipeEntryUnits(ingredient?.unit);
                   return (
                     <div key={idx} className="flex items-center gap-2">
                       <select className={cn(inputCls, 'flex-1 min-w-0')} value={line.ingredientId}
-                        onChange={e => setEditorLines(editorLines.map((l, i) => i === idx ? { ...l, ingredientId: e.target.value } : l))}>
+                        onChange={e => {
+                          const next: any = ingredientById.get(e.target.value);
+                          const unit = defaultRecipeEntryUnit(next?.unit);
+                          setEditorLines(editorLines.map((l, i) => i === idx
+                            ? makeRecipeLine(e.target.value, display.qty, unit, next?.unit)
+                            : l));
+                        }}>
                         <option value="">Select ingredient...</option>
                         {ingredients.map((i: any) => <option key={i.id} value={i.id}>{i.name} ({i.unit})</option>)}
                       </select>
-                      <input className={cn(inputCls, 'w-28 text-center')} type="number" min="0" step="0.001"
-                        value={line.qty || ''} placeholder="Qty"
-                        onChange={e => setEditorLines(editorLines.map((l, i) => i === idx ? { ...l, qty: parseFloat(e.target.value) || 0 } : l))} />
-                      <span className="w-14 text-xs font-bold text-slate-400">{ingredient?.unit || ''}</span>
+                      <RecipeQtyInput className={cn(inputCls, 'w-28 text-center')} value={display.qty}
+                        onChange={qty => setEditorLines(editorLines.map((l, i) => i === idx
+                          ? makeRecipeLine(l.ingredientId, qty, display.unit, ingredient?.unit)
+                          : l))} />
+                      <select className={cn(inputCls, 'w-24 shrink-0')} value={display.unit}
+                        aria-label="Recipe quantity unit" disabled={entryUnits.length < 2}
+                        onChange={e => setEditorLines(editorLines.map((l, i) => i === idx
+                          ? switchRecipeLineUnit(l, e.target.value as RecipeEntryUnit, ingredient?.unit)
+                          : l))}>
+                        {entryUnits.map(u => <option key={u} value={u}>{u}</option>)}
+                      </select>
                       <span className="w-28 text-right text-sm font-bold text-slate-700">
                         {ingredient ? formatCurrency(roundMoney(line.qty * (Number(ingredient.costPrice) || 0))) : '-'}
                       </span>
@@ -806,7 +855,9 @@ const Recipes: React.FC = () => {
 
               <div className="flex flex-wrap gap-2">
                 <button type="button" disabled={ingredients.length === 0}
-                  onClick={() => setEditorLines([...editorLines, { ingredientId: ingredients[0]?.id || '', qty: 0 }])}
+                  onClick={() => setEditorLines([...editorLines,
+                    makeRecipeLine(ingredients[0]?.id || '', 0,
+                      defaultRecipeEntryUnit(ingredients[0]?.unit), ingredients[0]?.unit)])}
                   className="flex items-center gap-2 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold rounded-xl disabled:opacity-40">
                   <Plus size={16} /> Add Ingredient
                 </button>

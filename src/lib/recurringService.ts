@@ -117,7 +117,9 @@ const runAction = async (
       await recordInventoryPurchase({
         shopId, actor, vendor: t.vendor, description: memo,
         date: action.occurrenceDate, dueDate,
-        lines: t.itemLines.map(l => ({ productId: l.productId, qty: l.qty, rate: l.rate })),
+        lines: t.itemLines.map(l => ({
+          productId: l.productId, description: l.description || '', qty: l.qty, rate: l.rate,
+        })),
         payment: { kind: 'bill' },
         categoryLines: t.categoryLines,
         terms: t.terms,

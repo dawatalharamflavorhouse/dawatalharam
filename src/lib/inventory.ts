@@ -23,6 +23,9 @@ export type InventoryItemKind = 'ingredient' | 'readyMade';
 export interface InventoryPurchaseLine {
   productId: string;
   name: string;
+  /** Optional free-text line description (QBO/Xero Item details column).
+   *  Absent on lines recorded before 2026-12-18 — loads as blank. */
+  description?: string;
   itemKind: InventoryItemKind;
   unit: string;
   qty: number;
@@ -50,9 +53,11 @@ const cleanLine = (row: any): InventoryPurchaseLine | null => {
   const qty = Number(row?.qty) || 0;
   const rate = Number(row?.rate) || 0;
   if (!row?.productId || qty <= 0) return null;
+  const description = String(row.description || '').trim();
   return {
     productId: String(row.productId),
     name: String(row.name || 'Item'),
+    ...(description ? { description } : {}),
     itemKind: row.itemKind === 'readyMade' ? 'readyMade' : 'ingredient',
     unit: String(row.unit || 'piece'),
     qty,
@@ -137,6 +142,11 @@ export const reversePurchase = (
   return { ok: true, newQty, newWac };
 };
 
-/** Human summary, e.g. "Sada Naan 100 piece @ Rs 10; Chicken 50 kg @ Rs 700". */
+/** Human summary, e.g. "Sada Naan 100 piece @ Rs 10; Chicken 50 kg @ Rs 700 — Fresh". */
 export const purchaseSummary = (lines: InventoryPurchaseLine[]): string =>
-  lines.map(l => `${l.name} ${l.qty} ${l.unit} @ Rs ${l.rate}`).join('; ');
+  lines.map(l => `${l.name} ${l.qty} ${l.unit} @ Rs ${l.rate}`
+    + (l.description ? ` — ${l.description}` : '')).join('; ');
+
+/** Item names + line descriptions, for list search matching. */
+export const purchaseLineSearchText = (lines: InventoryPurchaseLine[] | undefined): string =>
+  (lines || []).map(l => `${l.name} ${l.description || ''}`).join(' ');

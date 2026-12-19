@@ -536,7 +536,7 @@ const RecurringPanel: React.FC<Props> = ({
                     <>
                       <div className="space-y-2">
                         {editing.itemLines.map((line, i) => (
-                          <div key={i} className="grid grid-cols-[1fr_110px_110px_36px] gap-2">
+                          <div key={i} className="grid grid-cols-[1fr_1fr_100px_100px_36px] gap-2">
                             <select className={inputCls} value={line.productId}
                               onChange={e => {
                                 const opt = itemOptions.find(o => o.id === e.target.value);
@@ -552,6 +552,11 @@ const RecurringPanel: React.FC<Props> = ({
                                 <option key={o.id} value={o.id}>{o.name} ({o.unit})</option>
                               ))}
                             </select>
+                            <input className={inputCls} value={line.description || ''} placeholder="Description"
+                              onChange={e => setEditing({
+                                ...editing,
+                                itemLines: editing.itemLines.map((l, j) => (j === i ? { ...l, description: e.target.value } : l)),
+                              })} />
                             <input className={inputCls} type="number" min="0" step="any" value={line.qty || ''}
                               placeholder={`Qty (${line.unit})`}
                               onChange={e => setEditing({

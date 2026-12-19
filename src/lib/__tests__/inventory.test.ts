@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { balanceSheet, cashFlow, profitAndLoss, type AccountingData } from '../accounting';
-import { serializeBill, isInventoryPurchaseRow } from '../bills';
+import { serializeBill, parseBillData, isInventoryPurchaseRow } from '../bills';
 import {
-  applyPurchase, reversePurchase, serializeInventoryPurchase,
-  type InventoryPurchaseLine,
+  applyPurchase, parseInventoryPurchase, purchaseLineSearchText,
+  purchaseLinesTotal, purchaseSummary, reversePurchase,
+  serializeInventoryPurchase, type InventoryPurchaseLine,
 } from '../inventory';
 import {
   defaultDishMode, dishModeOf, purchasedStock, purchasedValue, serializeRecipe,
@@ -148,4 +149,41 @@ test('paid-now inventory purchase: cash down, no P&L expense', () => {
   assert.equal(cf.inventoryPurchasesPaid, 1000);
   assert.equal(cf.expensesPaid, 0);
   assert.equal(cf.closingCash, 9000);
+});
+
+// Item details Description column (Talha, 2026-12-18): per-line free text on
+// BOTH expense and bill purchases; old lines without it load blank.
+test('item line description: expense + bill round-trip, old payload compat, totals unchanged', () => {
+  const line: InventoryPurchaseLine = {
+    productId: 'chicken', name: 'Chicken', description: 'Fresh whole, skin off',
+    itemKind: 'ingredient', unit: 'kg', qty: 50, rate: 700, amount: 35000,
+    prevQty: 0, prevWac: 0, newQty: 50, newWac: 700,
+  };
+  // Paid expense payload.
+  const expensePayload = serializeInventoryPurchase({
+    vendor: 'Meat Supplier', description: '', lines: [line],
+  });
+  const parsedExpense = parseInventoryPurchase(expensePayload);
+  assert.equal(parsedExpense?.lines[0].description, 'Fresh whole, skin off');
+  assert.equal(purchaseLinesTotal(parsedExpense!.lines), 35000);
+  // Bill payload.
+  const billPayload = serializeBill({
+    vendor: 'Meat Supplier', dueDate: '2027-01-17', description: '',
+    payments: [], kind: 'inventory', purchaseLines: [line],
+  });
+  const parsedBill = parseBillData(billPayload);
+  assert.equal(parsedBill?.purchaseLines?.[0].description, 'Fresh whole, skin off');
+  assert.equal(purchaseLinesTotal(parsedBill!.purchaseLines!), 35000);
+  // Summary + search text carry the description.
+  assert.match(purchaseSummary([line]), /Chicken 50 kg @ Rs 700 — Fresh whole, skin off/);
+  assert.match(purchaseLineSearchText([line]), /skin off/);
+  // Old payload (no description field) still loads, blank description.
+  const { description: _dropped, ...oldLine } = line;
+  const oldParsed = parseInventoryPurchase(serializeInventoryPurchase({
+    vendor: 'Meat Supplier', description: '',
+    lines: [oldLine as InventoryPurchaseLine],
+  }));
+  assert.equal(oldParsed?.lines[0].description, undefined);
+  assert.equal(purchaseLinesTotal(oldParsed!.lines), 35000);
+  assert.equal(purchaseSummary(oldParsed!.lines), 'Chicken 50 kg @ Rs 700');
 });
